@@ -1,0 +1,50 @@
+<script>
+/* ===== 理監事資料（非營利事業）：主管機關、屆次、任期、名單；基金會用董事、監察人，協會用理事、監事。任期提醒會自動建到「提醒」頁 ===== */
+var FAG=["內政部","台北市政府教育局","台北市政府社會局","台北市政府文化局","台北市政府觀光傳播局","文化部"],FJOB=["董事長","常務董事","董事","監察人","理事長","常務理事","理事","常務監事","監事","候補理事","候補監事","秘書長"];
+/* 非營利事業：型態是財團法人／社團法人協會／協會，或名稱看得出來。營利（公司、行號）不會出現理監事頁籤 */
+function isNP(code){var d=data.filter(function(x){return x.v[0]===code})[0];if(!d)return false;var k=H.indexOf("型態"),kd=k>-1?d.v[k]:"";if(kd)return kd==="財團法人"||kd==="社團法人協會"||kd==="協會";return /基金會|財團法人|社團法人|協會|公會|學會|促進會|聯合會|總會/.test(fullName(d)+" "+(d.v[1]||""))}
+function fdAssoc(code){var d=data.filter(function(x){return x.v[0]===code})[0],k=H.indexOf("型態");return !!d&&(d.v[k]==="社團法人協會"||d.v[k]==="協會"||(!d.v[k]&&/協會|公會|學會|促進會|聯合會|總會|社團法人/.test(fullName(d)+" "+(d.v[1]||""))))}
+function fndRec(code){var t=T["基金會"];return t?t.rows.filter(function(r){return r.v[0]===code})[0]:null}
+function fndRos(code){var t=T["基金會名單"];return t?t.rows.filter(function(r){return r.v[0]===code}):[]}
+function renderFnd(){var t=T["基金會"];if(!t)return;var today=new Date();today.setHours(0,0,0,0);
+ $("fdt").innerHTML="<thead><tr><th>客戶</th><th>主管機關</th><th>屆次</th><th>任期</th><th>距屆滿</th><th>名單</th><th></th></tr></thead><tbody>"+t.rows.map(function(r){
+  var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(r.v[4]),dy=m?Math.round((new Date(+m[1],m[2]-1,+m[3])-today)/864e5):null,
+   cls=dy==null?"":dy<0?"od":dy<=30?"wn":"",tx=dy==null?"（未填）":dy<0?"已屆滿 "+(-dy)+" 天":dy+" 天",ro=fndRos(r.v[0]);
+  var cnt={};ro.forEach(function(x){cnt[x.v[1]]=(cnt[x.v[1]]||0)+1});
+  var rs=ro.length?"共 "+ro.length+" 人（"+Object.keys(cnt).map(function(k){return k+" "+cnt[k]}).join("、")+"）":'<span class="mut">未填</span>';
+  var ch=ro.filter(function(x){return x.v[1]==="董事長"||x.v[1]==="理事長"})[0];
+  return"<tr><td>"+esc(r.v[0])+" "+esc(nmOf(r.v[0]))+"</td><td>"+esc(r.v[1])+"</td><td>"+esc(r.v[2])+"</td><td>"+esc(dv(r.v[3]))+" ～ "+esc(dv(r.v[4]))+'</td><td class="'+cls+'">'+tx+"</td><td>"+(ch?esc(ch.v[1])+" "+esc(ch.v[2])+"；":"")+rs+'</td><td class="a"><button data-fe="'+esc(r.v[0])+'">編輯</button> <button class="d" data-fx="'+esc(r.v[0])+'">刪除</button></td></tr>'}).join("")+"</tbody>";
+ $("fdn").textContent="共 "+t.rows.length+" 家非營利事業"+(t.rows.length?"。任期屆滿前 30 天會自動出現在「提醒」頁（基金會另外有年底計畫預算與 5-6月決算）。也可以到客戶的詳細資料→「理監事」頁籤編輯。":"。按「＋ 新增理監事資料」開始，或在非營利客戶的詳細資料裡編輯。")}
+function fdDefJob(){var any=false,as=false;document.querySelectorAll("#fdr .fj").forEach(function(e){any=true;if(/理事|^監事|常務監事/.test(e.value))as=true});return as?"理事":"董事"}
+function fdRow(j,n,b){var o=FJOB.slice();if(j&&o.indexOf(j)<0)o.push(j);
+ return'<div class="bar fdrow" style="gap:6px;margin-bottom:6px"><select class="fj" style="flex:none;width:110px">'+o.map(function(x){return"<option"+(x===(j||"董事")?" selected":"")+">"+esc(x)+"</option>"}).join("")+'</select><input class="fn" placeholder="姓名" value="'+esc(n||"")+'" style="min-width:90px"><input class="fb" placeholder="備註（例：新任、連任、卸任）" value="'+esc(b||"")+'" style="min-width:120px"><button class="d fdel" style="flex:none">刪</button></div>'}
+function fdAgSet(v){var h=FAG.map(function(x){return"<option>"+esc(x)+"</option>"}).join("")+"<option>其他（自行輸入）</option>";$("fdag").innerHTML='<option value="">（請選擇）</option>'+h;
+ if(!v){$("fdag").value="";$("fdao").hidden=true;$("fdao").value=""}else if(FAG.indexOf(v)>-1){$("fdag").value=v;$("fdao").hidden=true;$("fdao").value=""}else{$("fdag").value="其他（自行輸入）";$("fdao").hidden=false;$("fdao").value=v}}
+$("fdag").onchange=function(){$("fdao").hidden=this.value!=="其他（自行輸入）"};
+function openFnd(code){var r=code?fndRec(code):null,v=r?r.v:["","","","","",""];
+ $("fdc").value=code||"";$("fdc").readOnly=!!code;$("fdb").value=v[2]||"";$("fds").value=v[3]?rocS(v[3]):"";$("fde").value=v[4]?rocS(v[4]):"";$("fdm").value=v[5]||"";fdAgSet(v[1]||(!r&&code&&fdAssoc(code)?"內政部":""));
+ var ro=code?fndRos(code):[],as=code&&fdAssoc(code);$("fdr").innerHTML=(ro.length?ro.map(function(x){return fdRow(x.v[1],x.v[2],x.v[3])}).join(""):as?fdRow("理事長","","")+fdRow("理事","","")+fdRow("監事","",""):fdRow("董事長","","")+fdRow("董事","","")+fdRow("監察人","",""));
+ $("fdmsg").textContent="";$("fdlg").showModal()}
+$("fda").onclick=function(){openFnd("")};
+$("fdra").onclick=function(){$("fdr").insertAdjacentHTML("beforeend",fdRow(fdDefJob(),"",""))};
+$("fdr").onclick=function(e){var b=e.target;if(b.classList&&b.classList.contains("fdel")){var row=b.closest(".fdrow");if(row)row.remove()}};
+$("fdx").onclick=function(){$("fdlg").close()};
+$("fdok").onclick=function(){var code=$("fdc").value.trim(),st=$("fds").value.trim(),en=$("fde").value.trim(),sI=st?parseRoc(st):"",eI=en?parseRoc(en):"",ag=$("fdag").value==="其他（自行輸入）"?$("fdao").value.trim():$("fdag").value;
+ if(!code){$("fdmsg").textContent="請填客戶代號";return}
+ if(st&&!sI||en&&!eI){$("fdmsg").textContent="日期格式不對，請輸入例如 115/12/11";return}
+ if(!data.some(function(d){return d.v[0]===code})&&!confirm("客戶列表裡找不到代號「"+code+"」，仍要儲存？"))return;
+ var ro=[];document.querySelectorAll("#fdr .fdrow").forEach(function(r){ro.push([r.querySelector(".fj").value,r.querySelector(".fn").value.trim(),r.querySelector(".fb").value.trim()])});
+ $("fdlg").close();rc("saveFoundation",[code,[ag,$("fdb").value.trim(),sI,eI,$("fdm").value.trim()],ro],function(b){setSV(b.f);setSV(b.r);setSV(b.rem);renderCur();if($("dd").open&&cur)showD()})};
+$("fdt").onclick=function(e){var b=e.target,fe=b.getAttribute&&b.getAttribute("data-fe"),fx=b.getAttribute&&b.getAttribute("data-fx");
+ if(fe)openFnd(fe);else if(fx&&confirm("刪除「"+nmOf(fx)+"」的理監事資料（任期、名單、自動建立的提醒）？已建立的案件不受影響。"))rc("deleteFoundation",[fx],function(b2){setSV(b2.f);setSV(b2.r);setSV(b2.rem);renderCur();if($("dd").open&&cur)showD()})};
+/* ===== 客戶詳細資料裡的「理監事」頁籤（只有非營利事業才有） ===== */
+function fndEnsure(cb){if(T["基金會"]&&T["基金會名單"])cb();else rc("getFoundation",[],function(b){setSV(b.f);setSV(b.r);cb()})}
+function fndView(code){var r=fndRec(code),ro=fndRos(code),h="";
+ if(!r)return'<div class="emp">還沒有理監事資料。</div><div class="bar"><button class="p" id="fdE">＋ 建立理監事資料</button></div>';
+ var today=new Date();today.setHours(0,0,0,0);var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(r.v[4]),dy=m?Math.round((new Date(+m[1],m[2]-1,+m[3])-today)/864e5):null,
+  tx=dy==null?"（未填）":dy<0?"已屆滿 "+(-dy)+" 天，需要改選":"還有 "+dy+" 天";
+ h+='<div class="bar"><button class="p" id="fdE">編輯理監事</button></div>'+kv("主管機關",r.v[1])+kv("屆次",r.v[2])+kv("任期",(r.v[3]?dv(r.v[3]):"")+" ～ "+(r.v[4]?dv(r.v[4]):""))+kv("距屆滿",tx);
+ if(r.v[5])h+=kv("備註",r.v[5]);
+ h+='<h3>名單（'+ro.length+' 人）</h3>'+(ro.length?'<div class="tw"><table><thead><tr><th>職稱</th><th>姓名</th><th>備註</th></tr></thead><tbody>'+ro.map(function(x){return"<tr><td>"+esc(x.v[1])+"</td><td>"+esc(x.v[2])+"</td><td>"+esc(x.v[3]||"")+"</td></tr>"}).join("")+"</tbody></table></div>":'<div class="emp">名單還沒填。</div>');
+ return h}
+</script>

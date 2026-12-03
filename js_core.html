@@ -1,0 +1,202 @@
+<script>
+var mode="cust",cur=null,D=null;
+var H=[],data=[],sortI=0,sortD=1,editRow=0;
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function busy(b){document.querySelectorAll("button,.lk").forEach(function(x){x.disabled=b});if(b)$("cnt").textContent="處理中…"}
+function fail(e){busy(false);alert("發生錯誤："+(e&&e.message||e));render()}
+function got(r){H=r.headers;data=r.rows;if(sortI>=H.length)sortI=0;busy(false);cacheSave();populateTags();render();renderCur();if(cur&&$("dd").open){var nc=byRow(cur.row);if(nc){cur=nc;showD()}}}
+function call(fn){busy(true);var r=google.script.run.withSuccessHandler(got).withFailureHandler(fail);return r[fn].apply(r,Array.prototype.slice.call(arguments,1))}
+function isEmail(h){return /email|信箱|郵件/i.test(h)}
+function isTel(h){return /電話|手機/.test(h)&&!/傳真/.test(h)}
+function isAddr(h){return /地址|住址/.test(h)}
+function fullName(d){var i=H.indexOf("全稱");return(i>-1&&d.v[i])||d.v[1]||d.v[0]}
+function wide(h){return /客戶|簡稱|全稱|名稱|email|信箱|備註|地址|住址/i.test(h)}
+
+function render(){
+ if(!H.length){$("hd").innerHTML="";$("tb").innerHTML="";$("emp").hidden=false;$("emp").textContent="試算表第 1 列沒有欄位標題";$("cnt").textContent="";return}
+ var q=$("q").value.trim().toLowerCase();
+ var rows=data.filter(function(d){return !q||d.v.join("\u0001").toLowerCase().indexOf(q)>-1});
+ rows=rows.filter(tagMatch);rows.sort(function(a,b){return String(a.v[sortI]).localeCompare(String(b.v[sortI]),"zh-Hant",{numeric:true})*sortD});
+ var cols=[];[/^代號$/,/^簡稱$/,/^(統編|統一編號)$/,/^(連絡電話|聯絡電話|電話)$/,/^聯絡人$/,/^分類$/,/^營業狀態$/].forEach(function(re){H.forEach(function(h,i){if(re.test(h)&&cols.indexOf(i)<0)cols.push(i)})});
+ $("hd").innerHTML=cols.map(function(i){var h=H[i];return '<th data-i="'+i+'">'+esc(h)+(sortI===i?(sortD>0?" ▲":" ▼"):"")+'</th>'}).join("")+"<th></th>";
+ $("tb").innerHTML=rows.map(function(d){
+  return '<tr data-r="'+d.row+'" style="cursor:pointer">'+cols.map(function(i){var h=H[i],v=d.v[i]||"";
+   if(v&&isEmail(h))v='<a href="mailto:'+esc(v)+'">'+esc(v)+'</a>';
+   else if(v&&isTel(h))v='<a href="tel:'+esc(v)+'">'+esc(v)+'</a>';
+   else if(v&&isAddr(h))v='<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(d.v[i])+'">'+esc(v)+' 📍</a>';
+   else v=esc(dv(v));
+   return "<td"+(/統編|統一編號|電話|手機|傳真/.test(h)?' class="nw"':/地址|住址|全稱|備註|營業項目|email|信箱|郵件/i.test(h)?' class="wr"':"")+">"+v+"</td>"}).join("")+'<td class="a"><button class="d" data-x="'+d.row+'">刪除</button></td></tr>'}).join("");
+ $("emp").textContent="找不到符合的客戶";$("emp").hidden=rows.length>0;
+ $("cnt").textContent="共 "+data.length+" 筆客戶"+(q?"，符合 "+rows.length+" 筆":"")+"　（點客戶可看詳細資料）";
+}
+function byRow(r){return data.filter(function(d){return d.row===r})[0]}
+function label(d){return (d&&(d.v[1]||d.v[0]))||""}
+var comb=null;
+function openF(m,r,heads,vals,skip){
+ comb=null;mode=m;editRow=r;
+ $("form").innerHTML=heads.map(function(h,i){if(i<skip||false)return"";var lg=/營業項目|備註/.test(h);
+  var v=esc(isDateH(h)?dv(vals[i]||""):(vals[i]||""));
+  return '<div class="'+(wide(h)||lg?"f":"")+'"><label>'+esc(h)+'</label>'+(lg?'<textarea rows="4" data-i="'+i+'">'+v+'</textarea>':'<input data-i="'+i+'" value="'+v+'"'+(isDateH(h)?' data-d="1" placeholder="民國年/月/日，例如 115/10/31"':'')+(m==="tab"&&h==="代號"?' list="codes"':'')+(m==="tab"&&h==="狀態"?' list="stlist"':'')+'>')+'</div>'}).join("");
+ $("dlg").showModal();
+}
+function feeInit(){var f=$("form"),i=H.indexOf("預設自繳"),a=H.indexOf("標準記帳費"),b=H.indexOf("加收期別"),e;
+ if(a>-1&&(e=f.querySelector('[data-i="'+a+'"]')))e.placeholder="每一期的記帳費，例如 4000";
+ if(b>-1&&(e=f.querySelector('[data-i="'+b+'"]')))e.placeholder="要加收扣繳費的期別，例如 11-12";
+ if(i<0)return;var el=f.querySelector('[data-i="'+i+'"]');if(!el)return;var sel=document.createElement("select");sel.setAttribute("data-i",i);sel.innerHTML='<option value="">（不預設，每期要填稅額）</option><option value="是">自繳（稅款客戶自己繳）</option>';sel.value=el.value==="是"?"是":"";el.parentNode.replaceChild(sel,el)}
+function openAll(){
+ if(!D||!cur)return;
+ openF("cust",cur.row,H,cur.v,0);kindInit();feeInit();susInit();
+ var f=$("form"),dups={};
+ D.heads.forEach(function(h,di){var i=H.indexOf(h);if(di>0&&i>-1){dups[di]=i;var el=f.querySelector('[data-i="'+i+'"]');if(el&&D.vals[di])el.value=D.vals[di]}});
+ var c0=f.querySelector('[data-i="0"]');if(c0)c0.readOnly=true;
+ var hd=document.createElement("div");hd.className="f";hd.innerHTML='<h3 style="margin:12px 0 0">詳細資料</h3>';f.appendChild(hd);
+ D.heads.forEach(function(h,di){if(di<1||dups[di]!==undefined||hideDetH(h,cur.v[0]))return;var lg=/營業項目|備註/.test(h),v=esc(D.vals[di]||""),w=document.createElement("div");
+  w.className=(wide(h)||lg)?"f":"";
+  w.innerHTML='<label>'+esc(h)+'</label>'+(lg?'<textarea rows="4" data-di="'+di+'">'+v+'</textarea>':'<input data-di="'+di+'" value="'+v+'">');f.appendChild(w)});
+ comb={code:cur.v[0],dups:dups};
+}
+function saveComb(vals){
+ var dv2=D.vals.slice();while(dv2.length<D.heads.length)dv2.push("");
+ document.querySelectorAll("#form [data-di]").forEach(function(el){dv2[+el.getAttribute("data-di")]=el.value.trim()});
+ for(var di in comb.dups)dv2[+di]=vals[comb.dups[di]]||"";
+ rc("saveDetail",[comb.code,dv2],function(x){D=x;showD()});
+}
+function openForm(r){var d=r?byRow(r):{v:[]};openF("cust",r,H,d.v,0);kindInit();feeInit();susInit()}
+function parseCSV(t){
+ var rows=[],r=[],f="",q=false;
+ for(var i=0;i<t.length;i++){var ch=t[i];
+  if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+  else if(ch==='"')q=true;
+  else if(ch===","){r.push(f);f=""}
+  else if(ch==="\n"){r.push(f);rows.push(r);r=[];f=""}
+  else if(ch!=="\r")f+=ch}
+ if(f||r.length){r.push(f);rows.push(r)}
+ return rows;
+}
+function csvCell(v){v=String(v||"");return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+
+var qt;$("q").oninput=function(){clearTimeout(qt);qt=setTimeout(render,250)};
+$("rf").onclick=function(){loadBundle(true)};
+$("hd").onclick=function(e){var k=e.target.getAttribute&&e.target.getAttribute("data-i");if(k==null)return;k=+k;if(sortI===k)sortD=-sortD;else{sortI=k;sortD=1}render()};
+$("tb").onclick=function(e){var t=e.target;
+ if(t.hasAttribute("data-e"))openForm(+t.getAttribute("data-e"));
+ else if(t.hasAttribute("data-x")){var r=+t.getAttribute("data-x");if(confirm("確定刪除「"+label(byRow(r))+"」？"))call("deleteRow",r)}
+ else if(!t.closest("a")&&!t.closest("button")){var tr=t.closest("tr");if(tr&&tr.hasAttribute("data-r"))openDetail(+tr.getAttribute("data-r"))}};
+$("add").onclick=function(){openForm(0)};
+$("cx").onclick=function(){$("dlg").close();tabPre=null};
+$("sv").onclick=function(){
+ var vals=[""];document.querySelectorAll("#form [data-i]").forEach(function(el){vals[+el.getAttribute("data-i")]=el.value.trim()});
+ if(!vals.join("")){alert("請至少填一個欄位");return}
+ var badD="";document.querySelectorAll("#form [data-d]").forEach(function(el){var i=+el.getAttribute("data-i"),t=vals[i];if(!t)return;var p=parseRoc(t);if(p)vals[i]=p;else if(mode==="tab"&&!badD)badD=t});
+ if(badD){alert("日期「"+badD+"」格式不對，請輸入民國年/月/日，例如 115/10/31");return}
+ if(mode==="set"){var o={};SETK.forEach(function(k,i){o[k]=vals[i]||""});$("dlg").close();rc("saveSettings",[o],function(x){S=x});return}
+ if(mode==="cust"){
+  var others=data.filter(function(d){return d.row!==editRow});
+  if(!vals[0]){alert("請填「"+H[0]+"」，它是對應詳細資料的依據");return}
+  if(others.some(function(d){return d.v[0]===vals[0]})){alert("「"+H[0]+"」"+vals[0]+" 已經存在，不能重複");return}
+  var ti=-1;H.forEach(function(h,i){if(/統編|統一編號/.test(h))ti=i});
+  var tv=ti>-1?vals[ti]:"";
+  if(tv){
+   var dup=others.filter(function(d){return d.v[ti]===tv})[0];
+   if(dup&&!confirm("統編 "+tv+" 與「"+(dup.v[1]||dup.v[0])+"」重複，仍要儲存？"))return;
+   if(!taxOk(tv)&&!confirm("統編 "+tv+" 的格式或檢查碼看起來不正確，仍要儲存？"))return;
+  }
+ }
+if(mode==="tab"&&tabName==="提醒"&&editRow){var ro5=T["提醒"].rows.filter(function(x){return x.row===editRow})[0];vals[5]=ro5?ro5.v[5]||"":""}
+if(mode==="tab"&&tabName==="停業資料"){var ro=T["停業資料"].rows.filter(function(x){return x.row===editRow})[0];SLK.forEach(function(i){vals[i]=ro?ro.v[i]||"":""})}
+ if(mode==="tab"&&tabName==="提醒"&&(!vals[0]||!/^\d{4}-\d{1,2}-\d{1,2}$/.test(vals[2]||""))){alert("請填代號，並選擇到期日");return}
+ if(tabPre&&/^工商/.test(tabName))for(var pk in tabPre)vals[+pk]=tabPre[pk];
+ if((tabName==="工商清單"||tabName==="工商範本")&&!vals[1]){alert("請填文件名稱");return}
+ if(mode==="tab"&&tabName==="固定事項"){var fq=(vals[1]||"").trim();if(!(vals[0]||"").trim()){alert("請填名稱");return}if(["每年","每月","單數月","雙數月"].indexOf(fq)<0){alert("頻率請填：每年、每月、單數月、雙數月");return}if(fq==="每年"&&!(+vals[2]>=1&&+vals[2]<=12)){alert("頻率是每年，月份請填 1～12");return}var ed=(vals[4]||"").trim();if(ed!=="月底"&&ed!==""&&!(+ed>=1&&+ed<=31)){alert("截止日請填 1～31 或「月底」");return}}
+ if(mode==="cust"){var fi0=H.indexOf("標準記帳費"),cx0=H.indexOf("加收期別");if(fi0>-1&&(vals[fi0]||"").trim()&&!(amt(vals[fi0])>0)){alert("標準記帳費請填數字");return}if(cx0>-1){var cv0=(vals[cx0]||"").trim();if(cv0&&cv0.split(/[,，、]/).some(function(x){return["1-2","3-4","5-6","7-8","9-10","11-12"].indexOf(x.trim())<0})){alert("加收期別請填 1-2、3-4、5-6、7-8、9-10、11-12（可用頓號連多個），例如 11-12");return}}}
+ if(mode==="cust"){var vi0=H.indexOf("統編"),vv=vi0>-1?(vals[vi0]||"").trim():"";
+  if(vv){if(!vatOk(vv)&&!confirm("統編 "+vv+" 看起來不正確（不是 8 碼數字，或檢查碼對不上）。\n仍要儲存嗎？"))return;
+   var dp=data.filter(function(d){return d.v[vi0]===vv&&d.row!==editRow&&d.v[0]!==vals[0]})[0];
+   if(dp&&!confirm("統編 "+vv+" 已經是 "+dp.v[0]+" "+(dp.v[1]||"")+" 的統編。\n仍要儲存嗎？"))return}}
+ if(mode==="cust"&&comb)saveComb(vals);
+ if(mode==="cust"){var si=stI(),st=si>-1?vals[si]:"",was=si>-1&&editRow&&byRow(editRow).v[si]==="停業",c0=vals[0];
+  if((st==="停業"||st==="歇業")&&$("susx").querySelector("[data-s]")){var o=susCollect(c0);if(o.bad){alert("日期「"+o.bad+"」格式不對，請輸入民國年/月/日，例如 115/10/31");return}
+   if(st==="停業"&&(!o.v[15]||!o.v[16])){if(!confirm("停業起、停業迄沒填完整，提醒就不會自動建立。仍要儲存？"))return}
+   $("dlg").close();busy(true);rc("saveRow",[editRow,vals],function(x){got(x);rc("saveSuspend",[c0,st,o.v],applySus)});return}
+  if(st==="已轉出"){$("dlg").close();busy(true);rc("saveRow",[editRow,vals],function(x){got(x);rc("saveSuspend",[c0,"已轉出",[]],applySus)});return}
+  if(st!=="停業"&&st!=="歇業"&&(was||susRec(c0))){$("dlg").close();busy(true);rc("saveRow",[editRow,vals],function(x){got(x);rc("saveSuspend",[c0,"營業",[]],applySus)});return}}
+ $("dlg").close();
+ if(mode==="tab"&&tabName==="固定事項"){rc("saveTabRow",[tabName,editRow,vals],function(x){setSV(x);rc("listTab",["提醒"],function(r){setT(r);fxRender()})})}
+ else if(mode==="tab"){rc("saveTabRow",[tabName,editRow,vals],setT);tabPre=null}
+ else if(mode==="cust")call("saveRow",editRow,vals);
+ else if(mode==="detail")dcall("saveDetail",cur.v[0],vals);
+};
+$("exp").onclick=function(){
+ var t="\ufeff"+H.map(csvCell).join(",")+"\n"+data.map(function(d){return H.map(function(h,i){return csvCell(d.v[i])}).join(",")}).join("\n");
+ var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"}));a.download="customers.csv";a.click();
+};
+$("imp").onclick=function(){$("file").click()};
+$("file").onchange=function(){
+ var f=this.files[0];if(!f)return;var rd=new FileReader();
+ rd.onload=function(){var rows=parseCSV(String(rd.result).replace(/^\ufeff/,""));
+  rows=rows.filter(function(r){return r.join("").trim()});
+  if(rows.length<2){alert("沒有讀到資料（第一列要是欄位標題）");return}
+  var heads=rows.shift().map(function(h){return h.trim()});
+  if(confirm("將匯入 "+rows.length+" 筆，共 "+heads.length+" 個欄位，並取代試算表裡目前所有資料（含標題）？"))call("replaceAll",heads,rows)};
+ rd.readAsText(f);this.value="";
+};
+function isSecret(h){return /密碼/.test(h)}
+function fmt(h,v){
+ if(/資料夾/.test(h)&&!v)return '<button id="mkf">自動建立資料夾</button> <span style="color:var(--mut);font-size:12px">或在編輯裡貼上連結</span>';
+ if(!v)return '<span style="color:var(--mut)">—</span>';
+ var o;
+ if(/資料夾|連結/.test(h)&&/^https?:/.test(v))o='<a target="_blank" rel="noopener" href="'+esc(v)+'">📁 開啟資料夾</a>';
+ else if(isEmail(h))o='<a href="mailto:'+esc(v)+'">'+esc(v)+'</a>';
+ else if(isTel(h))o='<a href="tel:'+esc(v)+'">'+esc(v)+'</a>';
+ else if(isAddr(h))o='<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v)+'">'+esc(v)+' 📍</a>';
+ else if(isSecret(h))o='<span data-s="'+esc(v)+'">••••••••</span> <button class="rv">顯示</button>';
+ else o=esc(v).replace(/\n/g,"<br>");
+ if(/統編|統一編號|帳號|密碼|稅籍|代號|身分證/.test(h))o+=' <button class="cp" data-c="'+esc(v)+'">複製</button>';
+ return o}
+function copyTxt(t,b,hh){var host=hh||$("dd"),o=b.textContent,a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0";host.appendChild(a);a.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}host.removeChild(a);if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t);b.textContent="已複製";setTimeout(function(){b.textContent=o},1200)}
+function taxOk(t){if(!/^\d{8}$/.test(t))return false;var w=[1,2,1,2,1,2,4,1],s=0,i,p;for(i=0;i<8;i++){p=t[i]*w[i];s+=Math.floor(p/10)+p%10}return s%5===0||(t[6]==="7"&&(s+1)%5===0)}
+function num(x){return parseFloat(String(x||"").replace(/[,%\s]/g,""))||0}
+function kv(h,v){return '<div class="kv"><span>'+esc(h)+'</span><div>'+fmt(h,v)+'</div></div>'}
+function dcall(fn){busy(true);var r=google.script.run.withSuccessHandler(function(x){D=x;busy(false);showD()}).withFailureHandler(fail);return r[fn].apply(r,Array.prototype.slice.call(arguments,1))}
+var dtab="b";
+/* 詳細資料欄位依客戶種類隱藏：非營利沒有公司股權申報平台；數位櫃台（內政部）只有協會用 */
+function hideDetH(h,code){if(/股權申報平台/.test(h))return isNP(code);if(/數位櫃台/.test(h))return !fdAssoc(code);return false}
+function openDetail(row){cur=byRow(row);D=null;dtab="b";showD();dcall("getDetail",cur.v[0])}
+function showD(){
+ var h='<div class="dh"><h2>'+esc(cur.v[1]||cur.v[0])+'</h2><div><button class="p" id="ded">編輯</button> <button id="dcl">關閉</button></div></div>';
+ var np=isNP(cur.v[0]);if(!np)dtab="b";
+ if(np)h+='<div class="bar"><button class="'+(dtab==="b"?"p":"")+'" data-dt="b">資料</button><button class="'+(dtab==="m"?"p":"")+'" data-dt="m">理監事</button></div>';
+ if(np&&dtab==="m"){h+=(T["基金會"]&&T["基金會名單"])?fndView(cur.v[0]):'<div class="emp">載入中…</div>';$("ddc").innerHTML=h;if(!$("dd").open)$("dd").showModal();return}
+ h+='<h3>基本資料</h3>'+H.map(function(x,i){var di=D?D.heads.indexOf(x):-1;return kv(x,(di>0&&D.vals[di])?D.vals[di]:cur.v[i])}).join("");if(isSus(cur.v))h+=susView(cur.v[0]);else if(stI()>-1&&cur.v[stI()]==="歇業"&&T["停業資料"]){var cr=susRec(cur.v[0]);h+='<h3>歇業</h3>'+kv('歇業日期',dv(cr&&cr.v[17]||''))}
+ if(!D)h+='<div class="emp">載入中…</div>';
+ else{
+  h+='<h3>詳細資料</h3>'+D.heads.map(function(x,i){return(i&&H.indexOf(x)<0&&!hideDetH(x,cur.v[0]))?kv(x,D.vals[i]):""}).join("");
+ }
+ $("ddc").innerHTML=h;if(!$("dd").open)$("dd").showModal();
+}
+$("ddc").onclick=function(e){var t=e.target;
+ if(t.classList.contains("rv")){var s=t.previousElementSibling,on=t.textContent==="顯示";s.textContent=on?s.getAttribute("data-s"):"••••••••";t.textContent=on?"隱藏":"顯示"}
+ else if(t.id==="dcl")$("dd").close();
+ else if(t.hasAttribute("data-dt")){dtab=t.getAttribute("data-dt");if(dtab==="m")fndEnsure(showD);else showD()}
+ else if(t.id==="fdE")openFnd(cur.v[0]);
+ else if(t.classList.contains("cp"))copyTxt(t.getAttribute("data-c"),t);
+ else if(!D)return;
+ else if(t.id==="mkf")dcall("createFolder",cur.v[0],cur.v[1]||"");
+ else if(t.id==="ded")openAll();
+};
+var T={},L=[],view="cust",curTag="",tabName="";
+function ym(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)}
+function byCode(a,b){return String(a.v[0]).localeCompare(String(b.v[0]),"zh-Hant",{numeric:true})}
+function vatOk(s){s=String(s||"").trim();if(!/^\d{8}$/.test(s))return false;var w=[1,2,1,2,1,2,4,1],sum=0;for(var i=0;i<8;i++){var p=+s[i]*w[i];sum+=Math.floor(p/10)+p%10}return sum%10===0||(s[6]==="7"&&(sum+1)%10===0)}
+function amt(x){return parseFloat(String(x||"").replace(/,/g,""))||0}
+function tagIdx(){var k=-1;H.forEach(function(h,i){if(/分類|標籤|類別/.test(h))k=i});return k}
+function tagsOf(d){var i=tagIdx();return i<0?[]:String(d.v[i]||"").split(/[,，、\/\s]+/).filter(Boolean)}
+function actMatch(d){return!isOff(d)&&tagMatch(d)}
+function tagMatch(d){return !curTag||(curTag==="__none"?!tagsOf(d).length:tagsOf(d).indexOf(curTag)>-1)}
+function populateTags(){var all={},none=0;data.forEach(function(d){var ts=tagsOf(d);if(!ts.length)none++;ts.forEach(function(t){all[t]=(all[t]||0)+1})});
+ if(curTag!=="__none"&&!all[curTag])curTag="";
+ var ks=Object.keys(all).sort(),b=function(t,l,n){return'<button class="chip'+(curTag===t?" on":"")+'" data-t="'+esc(t)+'">'+esc(l)+" "+n+"</button>"};
+ $("tgc").innerHTML=ks.length?b("","全部",data.length)+ks.map(function(t){return b(t,t,all[t])}).join("")+(none?b("__none","未分類",none):""):'<span class="mut">（還沒有分類：在客戶資料的「分類」欄填上，例如「記帳」「行號」，這裡就會出現可以點選的分類按鈕）</span>';
+ $("codes").innerHTML=data.map(function(d){return'<option value="'+esc(d.v[0])+'">'+esc(d.v[1]||"")+"</option>"}).join("")}
+function rc(fn,args,cb){busy(true);var r=google.script.run.withSuccessHandler(function(x){busy(false);cb(x)}).withFailureHandler(fail);r[fn].apply(r,args)}</script>

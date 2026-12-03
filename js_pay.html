@@ -1,0 +1,143 @@
+<script>
+/* 匯款辨識：貼上銀行存款明細 → 認出客戶、對到未收款那一期 → 你確認後才標為已收 */
+var PY=[],PYM=null;
+function pyNum(x){return parseFloat(String(x==null?"":x).replace(/,/g,""))||0}
+function pn(s){return String(s==null?"":s).replace(/[Ａ-Ｚａ-ｚ０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0)}).replace(/[\s　()（）]/g,"")}
+function pyIso(s){var m=String(s||"").match(/(\d{2,4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);if(!m)return"";var y=+m[1];if(y<1911)y+=1911;return y+"-"+("0"+m[2]).slice(-2)+"-"+("0"+m[3]).slice(-2)}
+function pyName(code){var r=null;data.forEach(function(d){if(d.v[0]===code)r=d});return r?(r.v[1]||code):code}
+/* 把貼上的文字或檔案內容（二維陣列）轉成入帳清單；找不到標題列就照銀行預設欄位順序 */
+function pyParse(rows){
+ var hi=-1,ci={};
+ for(var i=0;i<rows.length&&hi<0;i++){var r=rows[i].map(function(x){return String(x==null?"":x).trim()});if(r.indexOf("存入金額")>-1){hi=i;r.forEach(function(h,j){if(h&&ci[h]===undefined)ci[h]=j})}}
+ var C=hi>-1?{d:ci["帳務日期"],s:ci["摘要"],a:ci["存入金額"],n:ci["附註"]}:{d:0,s:2,a:4,n:6},out=[];
+ for(var k=hi+1;k<rows.length;k++){var r=rows[k],a=pyNum(r[C.a]),iso=pyIso(r[C.d]);if(!(a>0)||!iso)continue;
+  out.push({iso:iso,sum:String(r[C.s]==null?"":r[C.s]).trim(),amt:a,note:String(r[C.n]==null?"":r[C.n]).trim()})}
+ return out}
+function pyRows(txt){txt=String(txt||"").replace(/\r/g,"");if(txt.indexOf("\t")>-1)return txt.split("\n").map(function(l){return l.split("\t")});return parseCSV(txt)}
+/* 還沒收的項目（稅款＋記帳費＋其他收費；自繳的稅額不算） */
+function pyItems(){
+ var t=T["收費"],si=t.heads.indexOf("自繳"),out=[],oc=offCodes();
+ t.rows.forEach(function(r){if(r.v[4]||oc[r.v[0]])return;var ex=extrasFor(r.v[0],r.v[1]).reduce(function(a,x){return a+(x.v[6]?0:amt(x.v[5]))},0),
+  a=(si>-1&&r.v[si]?0:amt(r.v[2]))+amt(r.v[3])+ex;if(a>0)out.push({code:r.v[0],per:r.v[1],a:Math.round(a)})});
+ out.sort(function(x,y){return String(x.per).localeCompare(y.per)||String(x.code).localeCompare(y.code,"zh-Hant",{numeric:true})});
+ return out}
+/* 這一期「該付款的第一天」：期別結束月的下個月 1 號（2026-05~06月 → 2026-07-01；11~12月 → 隔年 1-01）。7 月的匯款是 5-6 月這期，不是 7-8 月 */
+function pyStart(per){var m=String(per).match(/^(\d{4})-(\d{2})~?(\d{2})?/);if(!m)return"";var y=+m[1],e=+(m[3]||m[2])+1;if(e>12){e=1;y++}return y+"-"+("0"+e).slice(-2)+"-01"}
+function pyAcct(note){var m=pn(note).match(/\*{3,}(\d{5,})/);return m?m[1].slice(-5):""}
+function pyMapCodes(ident){var m=T["匯款對照"],o=[];if(m)m.rows.forEach(function(r){if(r.v[0]===ident&&o.indexOf(r.v[1])<0)o.push(r.v[1])});return o}
+/* 用戶名文字找客戶：簡稱出現在文字裡、或全稱開頭相同（銀行會把戶名截短），分數最高的才算 */
+function pyNameCodes(note,strict){
+ var n=pn(note),fi=H.indexOf("全稱"),best=0,res=[];if(n.length<2)return[];
+ data.forEach(function(d){var sn=pn(String(d.v[1]||"").replace(/\(.*?\)|（.*?）/g,"")),fn=pn(fi>-1?d.v[fi]:""),sc=0;
+  if(sn&&sn===n)sc=100;
+  else{if(sn.length>=2&&n.indexOf(sn)>-1)sc=60+sn.length;
+   if(fn){var L=0;while(L<n.length&&L<fn.length&&n[L]===fn[L])L++;if(L>=5&&!strict)sc=Math.max(sc,50+L);if(fn&&n.indexOf(fn)===0)sc=Math.max(sc,90)}}
+  if(!sc)return;if(sc>best){best=sc;res=[d.v[0]]}else if(sc===best&&res.indexOf(d.v[0])<0)res.push(d.v[0])});
+ return res}
+/* 湊金額：這幾個客戶底下未收款的項目，哪些加起來剛好等於這筆匯款 */
+function pySubset(its,target){
+ var best=null,n=Math.min(its.length,22);
+ function go(i,sum,pick){if(sum===target){if(!best||pick.length<best.length)best=pick.slice();return}
+  if(sum>target||i>=n||(best&&pick.length>=best.length))return;
+  pick.push(i);go(i+1,sum+its[i].a,pick);pick.pop();go(i+1,sum,pick)}
+ go(0,0,[]);return best}
+function pyMatch(dep,items){
+ var ac=pyAcct(dep.note),codes=[],how="";
+ if(ac){codes=pyMapCodes(ac);if(codes.length)how="帳號"}
+ if(!codes.length&&dep.note&&!/^(託收|存現)/.test(dep.sum)){codes=pyNameCodes(dep.note);if(codes.length)how="戶名"}
+ var pool=codes.length?items.filter(function(x){return codes.indexOf(x.code)>-1}):items,pick=null,show=[];
+ var one=pool.filter(function(x){return x.a===dep.amt});
+ var ym=dep.iso.slice(0,7);one.sort(function(x,y){return(pyStart(y.per).slice(0,7)===ym)-(pyStart(x.per).slice(0,7)===ym)});
+ if(codes.length){
+  if(one.length)pick=[one[0]];
+  else{var by={};pool.forEach(function(x){(by[x.code]=by[x.code]||[]).push(x)});
+   Object.keys(by).forEach(function(c){var s=by[c].reduce(function(a,x){return a+x.a},0);if(!pick&&s===dep.amt)pick=by[c]});
+   if(!pick){var sub=pySubset(pool,dep.amt);if(sub)pick=sub.map(function(i){return pool[i]})}}
+  show=pool}
+ else{how=one.length?"金額":"";show=one.length>8?one.slice(0,8):one;if(one.length===1)pick=[one[0]]}
+ pick=pick||[];var early=pick.filter(function(x){return pyStart(x.per)>dep.iso});
+ if(early.length)return{how:how,codes:codes,show:show,pick:[],exact:false,early:early[0]};
+ return{how:how,codes:codes,show:show,pick:pick,exact:!!pick.length}}
+function pyBuild(deps){var items=pyItems();PY=deps.map(function(d,i){var m=pyMatch(d,items);return{i:i,d:d,m:m,sel:m.pick.map(function(x){return x.code+"|"+x.per}),show:m.show.slice(),done:false}})}
+function pyKey(x){return x.code+"|"+x.per}
+function pyRender(){
+ if(!$("pytb"))return;var only=$("pyon").checked,h="",todo=0,sure=0;
+ PY.forEach(function(r){var m=r.m,st,cl;
+  if(r.done){st="✔ 已標為已收";cl="mut"}
+  else if(m.exact&&m.how==="帳號"){st="✔ 對得上";cl="cg2";sure++}
+  else if(m.exact){st="建議（請確認）："+m.how;cl="wn"}
+  else if(m.early){st="日期可疑：匯款日還沒到 "+perLabel(m.early.per)+" 這一期的申報月，沒有自動勾選，請確認";cl="od"}
+  else if(m.codes.length){st="金額對不上（"+m.how+"認得 "+m.codes.map(pyName).join("、")+"）";cl="od"}
+  else{st="認不出來";cl="od"}
+  if(only&&(r.done||cl==="cg2"))return;
+  var its=r.show.map(function(x){var k=pyKey(x);return'<label class="pyit"><input type="checkbox" data-pyi="'+r.i+'" data-k="'+esc(k)+'"'+(r.sel.indexOf(k)>-1?" checked":"")+(r.done?" disabled":"")+"> "+esc(pyName(x.code))+" "+esc(perLabel(x.per))+" <b>"+x.a.toLocaleString()+"</b>"+(pyStart(x.per)>r.d.iso?' <span class="mut">（匯款日還沒到此期申報月）</span>':"")+"</label>"}).join("");
+  var tot=r.show.filter(function(x){return r.sel.indexOf(pyKey(x))>-1}).reduce(function(a,x){return a+x.a},0),df=r.sel.length?tot-r.d.amt:0;
+  h+='<tr><td>'+esc(rocS(r.d.iso))+"</td><td>"+esc(r.d.sum)+'</td><td style="text-align:right"><b>'+r.d.amt.toLocaleString()+"</b></td><td>"+esc(r.d.note)+'</td><td class="'+cl+'">'+st+"</td><td>"+its
+   +(r.done?"":'<div><input list="codes" class="pyadd" data-pyi="'+r.i+'" placeholder="＋指定其他客戶（代號）" style="width:15em"></div>')
+   +(r.sel.length&&df?'<div class="od">勾選合計 '+tot.toLocaleString()+"，差 "+(df>0?"+":"")+df.toLocaleString()+"</div>":"")+"</td></tr>";
+  if(!r.done)todo++});
+ $("pytb").innerHTML="<thead><tr><th>帳務日</th><th>摘要</th><th>存入金額</th><th>附註</th><th>辨識結果</th><th>對到哪一期（打勾的才會標為已收）</th></tr></thead><tbody>"+h+"</tbody>";
+ $("pys").textContent=PY.length?"共 "+PY.length+" 筆入帳；"+sure+" 筆由帳號直接對上，其餘請看一下再確認。":"";
+ $("pyap").hidden=!PY.length}
+function pyLoad(cb){var need=["收費","其他收費","匯款對照"].filter(function(n){return!T[n]}),go=function(){if(!need.length){cb();return}var n=need.shift();rc("listTab",[n],function(x){setSV(x);go()})};go()}
+function pyGo(){var txt=$("pyt").value;if(!txt.trim()){alert("請先貼上銀行明細，或選擇檔案");return}
+ pyLoad(function(){var deps=pyParse(pyRows(txt));if(!deps.length){alert("沒有找到入帳資料。請確認貼上的內容有「存入金額」那一欄");return}pyBuild(deps);pyRender()})}
+$("pygo").onclick=pyGo;
+$("pyon").onchange=pyRender;
+/* 選檔案：csv／txt 直接讀；xls／xlsx 用 SheetJS（第一次用時才從網路載入） */
+function pyXlsx(cb){if(window.XLSX){cb();return}var s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";s.onload=cb;s.onerror=function(){alert("讀取 Excel 檔失敗（可能沒有網路）。請改成在 Excel 裡選取全部內容複製，貼到下面的方框")};document.head.appendChild(s)}
+$("pyf").onchange=function(){var f=this.files[0];if(!f)return;var fr=new FileReader();
+ if(/\.(xls|xlsx)$/i.test(f.name)){fr.onload=function(){pyXlsx(function(){try{var wb=XLSX.read(fr.result,{type:"array"}),o=[];wb.SheetNames.some(function(n){var rows=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:""});if(pyParse(rows).length){o=rows;return true}});
+   $("pyt").value=o.map(function(r){return r.join("\t")}).join("\n");pyGo()}catch(e){alert("讀取失敗："+e.message)}})};fr.readAsArrayBuffer(f)}
+ else{fr.onload=function(){$("pyt").value=fr.result;pyGo()};fr.readAsText(f)}
+ this.value=""};
+$("pytb").onchange=function(e){var t=e.target,i=t.getAttribute("data-pyi");if(i===null)return;var r=PY[+i];
+ if(t.classList.contains("pyadd")){var c=t.value.trim();if(!c)return;var its=pyItems().filter(function(x){return x.code===c});
+  if(!its.length){alert("這個客戶沒有未收款的項目（或代號打錯了）");t.value="";return}
+  its.forEach(function(x){if(!r.show.some(function(y){return pyKey(y)===pyKey(x)}))r.show.push(x)});pyRender();return}
+ var k=t.getAttribute("data-k"),p=r.sel.indexOf(k);if(t.checked&&p<0)r.sel.push(k);if(!t.checked&&p>-1)r.sel.splice(p,1);pyRender()};
+$("pyap").onclick=function(){
+ var jobs=[],di=T["收費"].heads.indexOf("收款日"),bad=[];
+ PY.forEach(function(r){if(r.done||!r.sel.length)return;var its=r.show.filter(function(x){return r.sel.indexOf(pyKey(x))>-1}),tot=its.reduce(function(a,x){return a+x.a},0);
+  if(tot!==r.d.amt)bad.push(rocS(r.d.iso)+" 匯款 "+r.d.amt.toLocaleString()+"，勾選合計 "+tot.toLocaleString());
+  jobs.push({r:r,its:its});
+  });
+ if(!jobs.length){alert("沒有打勾的項目");return}
+ var n=jobs.reduce(function(a,j){return a+j.its.length},0);
+ if(!confirm("要把 "+n+" 筆項目標為已收嗎？"+(bad.length?"\n\n⚠ 這幾筆金額跟匯款對不上：\n"+bad.join("\n"):"")))return;
+ jobs.forEach(function(j){j.its.forEach(function(x){var s={4:"✔"};if(di>-1)s[di]=j.r.d.iso;qSet("收費",x.code,x.per,s,true)});j.r.done=true});
+ pyRender();updNav()};
+function payOpen(){$("pys").textContent="";pyLoad(function(){pyRender()})}
+
+/* 帳號對照：銀行帳號末五碼 → 客戶（存在「匯款對照」工作表；匯入匯款紀錄時只辨識，不會自動改這張表） */
+function accOpen(){var go=function(){accRender()};if(T["匯款對照"])go();else rc("listTab",["匯款對照"],function(x){setSV(x);go()})}
+function accRender(){var tb=$("actb");if(!tb)return;var t=T["匯款對照"],q=$("acq").value.trim(),h="",n=0;if(!t)return;
+ var rows=t.rows.filter(function(r){return/^\d{5}$/.test(r.v[0])}).sort(function(a,b){return String(a.v[1]).localeCompare(b.v[1],"zh-Hant",{numeric:true})||a.v[0].localeCompare(b.v[0])});
+ rows.forEach(function(r){var nm=pyName(r.v[1]),s=r.v[0]+" "+r.v[1]+" "+nm+" "+(r.v[2]||"");if(q&&s.indexOf(q)<0)return;n++;
+  h+="<tr><td><b>"+esc(r.v[0])+"</b></td><td>"+esc(r.v[1])+"</td><td>"+esc(nm)+"</td><td>"+esc(r.v[2]||"")+'</td><td><button class="d" data-acd="'+r.row+'">刪除</button></td></tr>'});
+ tb.innerHTML="<thead><tr><th>帳號末五碼</th><th>客戶代號</th><th>客戶簡稱</th><th>備註</th><th></th></tr></thead><tbody>"+h+"</tbody>";
+ $("acs").textContent="共 "+rows.length+" 筆"+(q?"，符合搜尋 "+n+" 筆":"")+"。同一組末五碼可以對到好幾個客戶，匯款辨識時會用金額判斷。"}
+$("acq").oninput=accRender;
+$("acadd").onclick=function(){var a=$("ac5").value.replace(/\D/g,""),c=$("acc").value.trim(),nt=$("acn").value.trim();
+ if(a.length!==5){alert("請輸入帳號的最後 5 碼數字");return}
+ var cs=data.filter(function(d){return d.v[0]===c}).map(function(d){return d.v[0]});
+ if(!cs.length)cs=data.filter(function(d){return d.v[1]===c}).map(function(d){return d.v[0]});
+ if(!cs.length){alert("找不到這個客戶，請輸入客戶代號（或完整簡稱）");return}
+ if(cs.length>1){alert("有 "+cs.length+" 個客戶簡稱叫「"+c+"」，請改輸入客戶代號：\n"+cs.join("、"));return}
+ if(pyMapCodes(a).indexOf(cs[0])>-1){alert("這組末五碼已經對到這個客戶了");return}
+ rc("savePayMap",[[[a,cs[0],nt]]],function(x){setSV(x);$("ac5").value=$("acc").value=$("acn").value="";accRender()})};
+$("actb").onclick=function(e){var b=e.target;if(!b.hasAttribute("data-acd"))return;if(!confirm("刪除這筆帳號對照？"))return;rc("deleteTabRow",["匯款對照",+b.getAttribute("data-acd")],function(x){setSV(x);accRender()})};
+/* 匯入帳號對照表（兩欄：帳號後五碼、公司名稱）。名稱對不上客戶簡稱的會列出來，不會亂寫 */
+$("pymb").onclick=function(){var txt=$("pymt").value;if(!txt.trim()){alert("請先貼上對照表（兩欄：帳號後五碼、公司）");return}
+ pyLoad(function(){var rows=pyRows(txt),pairs=[],noName=[],skip=0,seen={};
+  rows.forEach(function(r){var a=String(r[0]||"").replace(/[^0-9*]/g,""),nm=String(r[1]||"").trim();if(!a||!nm||/帳號|公司/.test(a+nm))return;
+   if(!/^\d{5}$/.test(a)){skip++;return}
+   var cs=pyNameCodes(nm,true);if(!cs.length)cs=pyNameCodes(nm);
+   if(!cs.length){var p0=pn(nm);if(p0.length>=2)data.forEach(function(d){if(pn(d.v[1]).indexOf(p0)===0)cs.push(d.v[0])})}
+   if(!cs.length){if(!seen[nm]){seen[nm]=1;noName.push(nm)}return}
+   cs.forEach(function(c){pairs.push([a,c,nm])})});
+  if(!pairs.length){alert("沒有可以匯入的資料。"+(noName.length?"\n對不上客戶的公司："+noName.join("、"):""));return}
+  if(!confirm("可以匯入 "+pairs.length+" 筆對應。"+(skip?"\n帳號不是完整 5 碼而略過："+skip+" 筆。":"")+(noName.length?"\n對不上客戶簡稱、沒有匯入的公司：\n"+noName.join("、"):"")+"\n\n要匯入嗎？"))return;
+  rc("savePayMap",[pairs],function(x){setSV(x);alert("已匯入。目前對照表共 "+x.rows.length+" 筆")})})};
+
+</script>

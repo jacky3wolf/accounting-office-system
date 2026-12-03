@@ -1,0 +1,75 @@
+<script>
+/* ===== 速度優化：一次預載全部資料 + 先改畫面再背景儲存 ===== */
+var SV={},SUM=null,lastFetch=0,Q=[],qBusy=false;
+function cl(o){return JSON.parse(JSON.stringify(o))}
+function setSV(x){SV[x.name]=x;T[x.name]=cl(x)}   /* SV＝伺服器上的最新狀態；T＝畫面用（含還沒存完的修改） */
+function applyBundle(b){H=b.cust.headers;data=b.cust.rows;setSV(b.prog);setSV(b.fee);setSV(b.rem);SUM=b.sum;
+ cacheSave();populateTags();render();renderCur();if(SUM&&!$("wl").hidden)showSum(SUM)}
+function loadBundle(force){lastFetch=Date.now();
+ google.script.run.withSuccessHandler(function(b){
+  if(!force){if(qBusy||Q.length)return;var a=document.activeElement;if(a&&((a.closest&&(a.closest("#ft")||a.closest("#pt")))||a.tagName==="TEXTAREA"))return}
+  applyBundle(b)}).withFailureHandler(function(){}).getBundle()}
+function cacheSave(){try{sessionStorage.setItem("bun_v2",JSON.stringify({t:Date.now(),H:H,data:data,P:SV["申報進度"],F:SV["收費"],R:SV["提醒"],S:SUM}))}catch(e){}}
+function cacheLoad(){try{var c=JSON.parse(sessionStorage.getItem("bun_v2")||"null");
+ if(c&&Date.now()-c.t<864e5&&c.H&&c.data){H=c.H;data=c.data;if(c.P)setSV(c.P);if(c.F)setSV(c.F);if(c.R)setSV(c.R);SUM=c.S||null;return true}}catch(e){}return false}
+
+/* 本地先改、背景依序存（一次只送一筆，避免新增列重複） */
+function mergeFeeRow(x){[SV,T].forEach(function(S,idx){[S["申報進度"]&&S["申報進度"].fees,S["收費"]&&S["收費"].rows].forEach(function(rows){
+ if(!rows)return;var r=null;rows.forEach(function(y){if(y.v[0]===x.v[0]&&y.v[1]===x.v[1])r=y});
+ if(r){r.row=x.row;if(idx===0)r.v=x.v.slice()}else if(idx===0)rows.push({row:x.row,v:x.v.slice()})})})}
+function mergeRow(tab,x){
+ [SV,T].forEach(function(S,idx){var t=S[tab];if(!t)return;var r=null;t.rows.forEach(function(y){if(y.v[0]===x.v[0]&&y.v[1]===x.v[1])r=y});
+  if(r){r.row=x.row;if(idx===0)r.v=x.v.slice()}else if(idx===0)t.rows.push({row:x.row,v:x.v.slice()})});
+ if(tab==="收費")mergeFeeRow(x)}
+function qAdd(j){Q.push(j);if(!qBusy)qRun()}
+function qRun(){var j=Q.shift();if(!j){qBusy=false;cacheSave();return}qBusy=true;
+ var ok=function(x){if(j.kind==="row")mergeRow(j.tab,x);else if(x)mergeFeeRow(x);qRun()},
+  bad=function(e){Q.length=0;qBusy=false;alert("儲存失敗："+(e&&e.message||e)+"\n已重新載入資料，請確認");loadBundle(true)},
+  run=google.script.run.withSuccessHandler(ok).withFailureHandler(bad);
+ if(j.kind==="row"){var sv=SV[j.tab];if(!sv)return bad("資料尚未載入");
+  var r=null;sv.rows.forEach(function(x){if(x.v[0]===j.code&&x.v[1]===j.key)r=x});
+  var v=r?r.v.slice():sv.heads.map(function(){return""});v[0]=j.code;v[1]=j.key;for(var k in j.sets)v[+k]=j.sets[k];
+  run.saveTabRowLite(j.tab,r?r.row:0,v)}
+ else run.saveTaxLite(j.code,j.key,j.amount)}
+function qSet(tab,code,key,sets,noRender){var t=T[tab],r=null;
+ t.rows.forEach(function(x){if(x.v[0]===code&&x.v[1]===key)r=x});
+ if(!r){r={row:0,v:t.heads.map(function(){return""})};r.v[0]=code;r.v[1]=key;t.rows.push(r)}
+ for(var k in sets)r.v[+k]=sets[k];
+ if(!noRender)renderCur();qAdd({kind:"row",tab:tab,code:code,key:key,sets:sets})}
+function qTax(code,pk,amount){
+ [T["申報進度"]&&{rows:T["申報進度"].fees,h:T["申報進度"].feeHeads},T["收費"]&&{rows:T["收費"].rows,h:T["收費"].heads}].forEach(function(s){
+  if(!s)return;var r=null;s.rows.forEach(function(x){if(x.v[0]===code&&x.v[1]===pk)r=x});
+  if(!r){r={row:0,v:s.h.map(function(){return""})};r.v[0]=code;r.v[1]=pk;s.rows.push(r)}
+  var i=s.h.indexOf("營業稅稅款");if(i>-1)r.v[i]=amount});
+ qAdd({kind:"tax",code:code,key:pk,amount:amount})}
+function feeSumText(){var t=T["收費"],per=fper(),si=t.heads.indexOf("自繳"),by={},tot=0,got=0;
+ t.rows.forEach(function(r){if(r.v[1]===per)by[r.v[0]]=r});
+ data.filter(actMatch).forEach(function(d){var r=by[d.v[0]];if(!r)return;var a=(si>-1&&r.v[si]?0:amt(r.v[2]))+amt(r.v[3]);tot+=a;if(r.v[4])got+=a});
+ return(per||"（請輸入年份）")+"　應收 "+tot.toLocaleString()+"　已收 "+got.toLocaleString()+"　未收 "+(tot-got).toLocaleString()+"（自繳的客戶：稅額保留但不計入）"}
+
+function setT(x){setSV(x);renderCur();if($("sl").open)renderSl()}
+var DONE_RX=/已完成|已核准|撤件|結案/;
+function updNav(){var c={};var oc=offCodes();try{c.cust=data.filter(function(d){return!oc[d.v[0]]}).length;
+ if(SUM&&SUM.pending)c.prog=SUM.pending;
+ var f=T["收費"];if(f){var si=f.heads.indexOf("自繳"),n=0;f.rows.forEach(function(r){if(oc[r.v[0]])return;var a=(si>-1&&r.v[si]?0:amt(r.v[2]))+amt(r.v[3]);if(a>0&&!r.v[4])n++});c.fee=n}
+ var r=T["提醒"];if(r){var td=new Date();td.setHours(0,0,0,0);var n2=0,h=0;r.rows.forEach(function(x){if(oc[x.v[0]]||String(x.v[5]||"").trim())return;var m=String(x.v[2]).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(!m)return;var d=Math.round((new Date(+m[1],m[2]-1,+m[3])-td)/864e5),l=parseInt(x.v[3],10);if(isNaN(l))l=14;if(d<=l){n2++;if(d<0)h++}});c.rem=n2;c.remHot=h}
+ var k=T["工商案件"];if(k)c.doc=k.rows.filter(function(x){return!DONE_RX.test(x.v[3])}).length;
+ var q=T["報價單"];if(q)c.quote=q.rows.filter(function(x){return x.v[10]!=="成交"&&x.v[10]!=="未成交"}).length}catch(e){}
+ ["cust","prog","fee","rem","doc","quote"].forEach(function(v){var e=$("ct-"+v);if(!e)return;e.textContent=c[v]||"";e.className="ct"+(v==="rem"&&c.remHot?" hot":"")})}
+$("nvt").onclick=function(){document.body.classList.toggle("nvc");try{localStorage.setItem("nvc",document.body.classList.contains("nvc")?"1":"")}catch(e){}$("nvt").textContent=document.body.classList.contains("nvc")?"▶":"◀ 收合"};
+try{if(localStorage.getItem("nvc")){document.body.classList.add("nvc");$("nvt").textContent="▶"}}catch(e){}
+function renderCur(){updNav();if(view==="prog")renderProg();else if(view==="fee")renderFee();else if(view==="rem")renderRem();else if(view==="doc")renderDoc();else if(view==="quote")renderQuote();else if(view==="log")renderLog();else if(view==="pay")pyRender();else if(view==="acc")accRender();else if(view==="links")lkRender()}
+function show(v){view=v;$("tgc").hidden=!(v==="cust"||v==="prog"||v==="fee"||v==="doc");["cust","prog","fee","pay","acc","rem","doc","quote","links","log"].forEach(function(x){$("v-"+x).hidden=x!==v});
+ document.querySelectorAll("#nv [data-v]").forEach(function(b){b.className=b.getAttribute("data-v")===v?"p":""});
+ if(v==="prog"){if(T["申報進度"])renderProg();else rc("getProgress",[],setT);if(!T["其他收費"])rc("listTab",["其他收費"],function(x){setSV(x);if(view==="prog")renderProg()})}
+ else if(v==="fee"){var fgo=function(){if(T["其他收費"])renderFee();else rc("listTab",["其他收費"],function(x){setSV(x);renderFee()})};if(T["收費"])fgo();else rc("listTab",["收費"],function(x){setSV(x);fgo()})}
+ else if(v==="rem"){if(T["提醒"])renderRem();else rc("listTab",["提醒"],setT);google.script.run.withSuccessHandler(function(on){$("rs").textContent=on?"✔ 每日 Email 提醒已啟用（每天早上 8 點左右寄出）":"尚未啟用每日 Email 提醒"}).reminderStatus()}
+ else if(v==="doc"){if(T["工商案件"]&&T["工商清單"]&&T["工商範本"]){renderDoc();google.script.run.withSuccessHandler(applyCases).withFailureHandler(function(){}).getCaseBundle()}else rc("getCaseBundle",[],applyCases)}
+ else if(v==="quote"){if(T["報價單"])renderQuote();else rc("listTab",["報價單"],setT)}
+ else if(v==="pay")payOpen();
+ else if(v==="acc")accOpen();
+ else if(v==="links"){if(T["常用網站"])lkRender();else rc("listTab",["常用網站"],function(x){setSV(x);lkRender()})}
+ else if(v==="log")rc("getLog",[],function(x){L=x;renderLog()});
+ else render();
+ if(v!=="cust"&&v!=="log"&&Date.now()-lastFetch>60000)loadBundle()}
+</script>

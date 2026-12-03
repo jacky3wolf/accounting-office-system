@@ -1,0 +1,93 @@
+<div id="wl"><div class="wc"><div class="lg">📇</div><h1 id="wg">歡迎使用客戶資料管理系統</h1><div class="sub" id="wd"></div>
+<div class="st" id="ws">載入摘要中…</div><div id="wx"></div><button class="p big" id="wgo">進入系統</button></div></div>
+<div class="wrap">
+<h1>客戶資料管理系統</h1>
+<div id="nv"><div class="brand">📇 客戶管理</div><button class="p" data-v="cust"><span class="ic">👥</span><span class="tx">客戶</span><span class="ct" id="ct-cust"></span></button><button data-v="prog"><span class="ic">📋</span><span class="tx">申報進度</span><span class="ct" id="ct-prog"></span></button><button data-v="fee"><span class="ic">💰</span><span class="tx">收費</span><span class="ct" id="ct-fee"></span></button><button data-v="pay"><span class="ic">🏦</span><span class="tx">匯款</span><span class="ct" id="ct-pay"></span></button><button data-v="acc"><span class="ic">🔢</span><span class="tx">帳號對照</span><span class="ct" id="ct-acc"></span></button><button data-v="rem"><span class="ic">⏰</span><span class="tx">提醒</span><span class="ct" id="ct-rem"></span></button><button data-v="doc"><span class="ic">🏢</span><span class="tx">工商案件</span><span class="ct" id="ct-doc"></span></button><button data-v="quote"><span class="ic">🧾</span><span class="tx">報價單</span><span class="ct" id="ct-quote"></span></button><button data-v="links"><span class="ic">🔗</span><span class="tx">常用網站</span><span class="ct" id="ct-links"></span></button><button data-v="log"><span class="ic">📝</span><span class="tx">修改紀錄</span><span class="ct" id="ct-log"></span></button><button id="nvt" title="收合／展開選單">◀ 收合</button></div>
+<div id="tgc"></div><datalist id="codes"></datalist><datalist id="types"></datalist><datalist id="stlist"><option value="準備文件中"><option value="送市政府"><option value="送國稅局"><option value="等負責人簽名"><option value="換發購票證"><option value="補件中"><option value="已核准"><option value="已完成"><option value="撤件"></datalist>
+<div id="v-cust">
+<div class="sub" id="cnt">載入中…</div>
+<div class="bar">
+<input id="q" placeholder="搜尋任何欄位…">
+<button class="p" id="add">＋ 新增客戶</button>
+<button id="rf">重新整理</button>
+<button id="exp">匯出 CSV</button>
+<button id="imp">匯入 CSV</button>
+<input type="file" id="file" accept=".csv" hidden>
+</div>
+<div class="tw"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table><div class="emp" id="emp" hidden>找不到符合的客戶</div></div>
+</div>
+<div id="v-prog" hidden>
+<div class="bar"><label>民國年 <input type="number" id="pyr" min="90" max="200" style="width:100px;flex:none;min-width:0"></label><button id="pyc" title="回到自動（目前在處理的年度）">今年</button><label><input type="checkbox" id="po">只看未完成</label></div>
+<div id="dz">📄 把 401／403 申報書 PDF 拖曳到這裡（可一次多個），或點這裡選擇檔案</div><input type="file" id="pf" accept="application/pdf" multiple hidden>
+<div id="pgx" hidden><div class="pgt"><span class="spin"></span><b id="pgl"></b></div><div class="pgb ind" id="pgb"><i id="pgi"></i></div><div class="sub" id="pgf" style="margin:0;min-height:18px"></div></div>
+<div class="sub" id="ps"></div>
+<div class="tw"><table id="pt"></table></div>
+</div>
+<div id="v-fee" hidden>
+<div class="bar"><label>民國年 <input type="number" id="fy" min="90" max="200" style="width:100px;flex:none;min-width:0"></label><label>期別 <select id="fq"><option value="0">1-2月</option><option value="1">3-4月</option><option value="2">5-6月</option><option value="3">7-8月</option><option value="4">9-10月</option><option value="5">11-12月</option></select></label><label><input type="checkbox" id="fo">只看未收</label><label><input type="checkbox" id="fa">列出所有期別欠款</label><label><input type="checkbox" id="fg">依客戶彙總</label><button id="fc">複製上期記帳費／自繳</button><button id="ffg">依設定產生本期</button><button id="fst">請款設定</button></div>
+<div class="cds" id="fcards"></div>
+<div class="sub" id="fs"></div>
+<div class="tw"><table id="ft"></table></div>
+</div>
+<div id="v-pay" hidden>
+<div class="sub" id="pyh">把銀行的存款交易明細從 Excel 複製貼上（或選檔案），系統會認出是哪個客戶、對到未收款的哪一期。打勾確認後，才會標為已收。</div>
+<div class="bar"><input type="file" id="pyf" accept=".xls,.xlsx,.csv,.txt" style="flex:none;min-width:0"><button class="p" id="pygo">辨識</button><button class="p" id="pyap" hidden>把打勾的標為已收</button><label><input type="checkbox" id="pyon">只看需要處理的</label></div>
+<textarea id="pyt" rows="4" placeholder="在這裡貼上銀行明細（含「帳務日期」「存入金額」「附註」那幾欄）" style="width:100%;margin-bottom:8px"></textarea>
+<div class="sub" id="pys"></div>
+<div class="tw"><table id="pytb"></table></div>
+</div>
+<div id="v-acc" hidden>
+<div class="sub">客戶的銀行帳號末五碼對照表。匯款頁辨識時會拿它來認人；匯入匯款紀錄時只做辨識，不會自動修改這張表。</div>
+<div class="bar"><input id="ac5" placeholder="帳號末五碼" maxlength="5" style="flex:none;width:9em;min-width:0"><input id="acc" list="codes" placeholder="客戶代號" style="flex:none;width:9em;min-width:0"><input id="acn" placeholder="備註（可不填）"><button class="p" id="acadd">＋ 新增</button></div>
+<div class="bar"><input id="acq" placeholder="搜尋末五碼、代號、簡稱…"></div>
+<div class="sub" id="acs"></div>
+<div class="tw"><table id="actb"></table></div>
+<details style="margin-top:14px"><summary>一次匯入整份對照表（帳號末五碼、公司名稱）</summary>
+<div class="sub" style="margin-top:6px">貼上兩欄。公司名稱對得上客戶簡稱的才會匯入，對不上的會列出來給你看；已經有的不會重複，末五碼不是完整 5 碼的會略過。</div>
+<textarea id="pymt" rows="4" style="width:100%;margin-bottom:8px"></textarea><button id="pymb">匯入對照表</button></details>
+</div>
+<div id="v-rem" hidden>
+<div class="bar"><button class="p" id="ra">＋ 新增提醒</button><button class="p" id="rsp">＋ 國稅局停業</button><button id="rEn">啟用每日 Email 提醒</button><button id="rTs">寄測試信</button><label style="margin-left:8px"><input type="checkbox" id="rdone"> 顯示已完成</label><button id="rcal">📅 月曆檢視</button><button id="rfx">⚙ 固定事項</button></div>
+<div class="chips" id="rchips"></div>
+<div class="sub" id="rs"></div>
+<div class="tw" id="rtw"><table id="rt"></table></div>
+<div id="rcalw" hidden></div>
+</div>
+<div id="v-doc" hidden>
+<div class="bar"><button class="p" id="dm1">案件</button><button id="dm2">範本</button><button id="dm3">理監事</button></div>
+<div id="d-cases">
+<div class="chips" id="dchips"></div>
+<div class="bar"><input id="dq" placeholder="搜尋客戶、案件類型、文號…"><select id="ds"><option value="">全部狀態</option></select><button class="p" id="da">＋ 新增案件</button></div>
+<div class="sub" id="dn"></div>
+<div class="tw"><table id="dt"></table></div>
+</div>
+<div id="d-fnd" hidden>
+<div class="bar"><button class="p" id="fda">＋ 新增理監事資料</button></div>
+<div class="sub" id="fdn"></div>
+<div class="tw"><table id="fdt"></table></div>
+</div>
+<div id="d-tpl" hidden>
+<div class="bar"><select id="tts"></select><button id="tna">＋ 新增類型</button><button class="p" id="tia">＋ 新增文件項目</button><button id="tsd">加入內建範本</button></div>
+<div class="sub" id="tn"></div>
+<div class="tw"><table id="tt"></table></div>
+</div>
+</div>
+<div id="v-quote" hidden>
+<div class="bar"><button class="p" id="qnew">＋ 新增報價單</button></div>
+<div class="sub">報價單存在「報價單」分頁，可以列印、寄 PDF。</div>
+<div class="tw"><table id="qt"></table></div>
+</div>
+<div id="v-links" hidden>
+<div class="bar"><input id="lkq" placeholder="搜尋名稱、電話、地址、備註…"><button id="lkn">＋ 新增</button></div>
+<div class="chips" id="lkc"></div>
+<div id="lkf" hidden class="bar" style="flex-wrap:wrap"><input id="lk1" list="lkcat" placeholder="類別（例如 國稅）" style="flex:none;width:9em;min-width:0"><input id="lk2" placeholder="名稱" style="min-width:12em"><input id="lk3" placeholder="網址 https://…" style="min-width:14em"><input id="lk4" placeholder="電話" style="flex:none;width:11em;min-width:0"><input id="lk5" placeholder="地址" style="min-width:12em"><input id="lk6" placeholder="備註" style="min-width:10em"><button class="p" id="lks">儲存</button><button id="lkx">取消</button></div><datalist id="lkcat"></datalist>
+<div class="sub" id="lks2"></div>
+<div class="tw"><table id="lkt"></table></div>
+</div>
+<div id="v-log" hidden>
+<div class="bar"><button id="lr">重新整理</button></div>
+<div class="sub">最近 300 筆修改（密碼、身分證只記錄「有修改」，不記內容）</div>
+<div class="tw"><table id="lt"></table></div>
+</div>
+
+</div>

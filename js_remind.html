@@ -1,0 +1,172 @@
+<script>
+/* 提醒 */
+function renderRem(){if($("sl").open)renderSl();
+ var t=T["提醒"];if(!t)return;var nm={};data.forEach(function(d){nm[d.v[0]]=d.v[1]||""});nm["事務所"]="固定事項";
+ var today=new Date();today.setHours(0,0,0,0);
+ var offc=offCodes(),all=t.rows.filter(function(r){return!offc[r.v[0]]}).map(function(r){var m=String(r.v[2]).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);r.days=m?Math.round((new Date(+m[1],m[2]-1,+m[3])-today)/864e5):99999;return r});
+ function ldOf(r){var l=parseInt(r.v[3],10);return isNaN(l)?14:l}
+ function fxFut(r){return r.v[0]==="事務所"&&r.days>ldOf(r)&&!String(r.v[5]||"").trim()}
+ var rc2={go:0,od:0,wn:0,done:0};all.forEach(function(r){if(String(r.v[5]||"").trim())rc2.done++;else if(!fxFut(r)){rc2.go++;if(r.days<0)rc2.od++;else if(r.days<=ldOf(r))rc2.wn++}});
+ $("rchips").innerHTML=[["go","未完成"],["od","逾期"],["wn","快到期"],["done","已完成"],["all","全部"]].map(function(a){return'<button data-rch="'+a[0]+'"'+(rch===a[0]?' class="p"':"")+">"+a[1]+(a[0]==="all"?"":'<span class="n'+(a[0]==="od"&&rc2.od?" hot":"")+'">'+rc2[a[0]]+"</span>")+"</button>"}).join("");
+ var showDone=$("rdone").checked,rows=all.filter(function(r){var dn=!!String(r.v[5]||"").trim();if(rch==="done")return dn;if(rch==="od")return!dn&&r.days<0;if(rch==="wn")return!dn&&r.days>=0&&r.days<=ldOf(r);if(rch==="all")return true;return(showDone||!dn)&&!fxFut(r)}).sort(function(a,b){return a.days-b.days});
+ if(rcalOn){renderRcal(all);return}
+ $("rt").innerHTML="<thead><tr><th>客戶</th><th>項目</th><th>到期日</th><th>剩餘</th><th>提前通知(天)</th><th>備註</th><th></th></tr></thead><tbody>"+rows.map(function(r){
+  var lead=parseInt(r.v[3],10);if(isNaN(lead))lead=14;
+  var c=r.days<0?"od":r.days<=lead?"wn":"",x=r.days===99999?"日期格式錯誤":r.days<0?"逾期 "+(-r.days)+" 天":r.days===0?"今天":r.days+" 天";
+  var dn=String(r.v[5]||"").trim();if(dn){c="";x="已完成"}
+  return"<tr"+(dn?' style="opacity:.55"':"")+"><td>"+esc(r.v[0])+" "+esc(nm[r.v[0]]||"")+"</td><td>"+esc(r.v[1])+"</td><td>"+esc(rocS(r.v[2]))+'</td><td class="'+c+'">'+x+"</td><td>"+esc(r.v[3]||"")+"</td><td>"+esc(r.v[4]||"")+'</td><td class="a">'+(dn?'<button data-rdn="'+r.row+'" data-u="1">還原</button> ':(r.v[1]===SUS?"":'<button data-rdn="'+r.row+'">已完成</button> '))+(dn?"":r.v[1]===SUS?'<button data-rext="'+r.row+'">展延／申請書</button> ':"")+(!dn&&/^基金會：/.test(r.v[1])?'<button data-rroll="'+r.row+'">已辦（順延一年）</button> ':"")+'<button data-re="'+r.row+'">編輯</button> <button class="d" data-rx="'+r.row+'">刪除</button></td></tr>'}).join("")+"</tbody>"}
+function fxRender(){var t=T["固定事項"];if(!t)return;
+ $("fxt").innerHTML="<thead><tr><th>名稱</th><th>頻率</th><th>月份</th><th>開始日</th><th>截止日</th><th>啟用</th><th>備註</th><th></th></tr></thead><tbody>"+(t.rows.length?t.rows.map(function(r){var v=r.v;return"<tr"+(v[6]==="否"?' style="opacity:.5"':"")+"><td>"+esc(v[0])+"</td><td>"+esc(v[1])+"</td><td>"+esc(v[2])+"</td><td>"+esc(v[3])+"</td><td>"+esc(v[4])+"</td><td>"+esc(v[6]||"是")+"</td><td>"+esc(v[5])+'</td><td class="a"><button data-fxe="'+r.row+'">編輯</button> <button class="d" data-fxd="'+r.row+'">刪除</button></td></tr>'}).join(""):'<tr><td colspan="8" class="mut">還沒有固定事項。</td></tr>')+"</tbody>"}
+$("rfx").onclick=function(){rc("listTab",["固定事項"],function(x){setSV(x);fxRender();$("fxd").showModal()})};
+$("fxx").onclick=function(){$("fxd").close()};
+$("fxa").onclick=function(){tabName="固定事項";openF("tab",0,T["固定事項"].heads,["","每年","","1","月底","","是"],0)};
+$("fxt").onclick=function(e){var b=e.target.closest&&e.target.closest("button");if(!b)return;var t=T["固定事項"];
+ if(b.hasAttribute("data-fxe")){var row=+b.getAttribute("data-fxe"),r=t.rows.filter(function(x){return x.row===row})[0];tabName="固定事項";openF("tab",row,t.heads,r.v,0)}
+ else if(b.hasAttribute("data-fxd")&&confirm("刪除這條固定事項？（已經建在提醒裡的不會被刪掉）"))rc("deleteTabRow",["固定事項",+b.getAttribute("data-fxd")],function(x){setSV(x);fxRender()})};
+var rch="go",rcalOn=false,rcalY=new Date().getFullYear();
+function renderRcal(all){$("rtw").hidden=true;$("rcalw").hidden=false;var nm={};data.forEach(function(d){nm[d.v[0]]=d.v[1]||""});nm["事務所"]="固定事項";var by={};for(var m=1;m<=12;m++)by[m]=[];
+ all.forEach(function(r){var x=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(r.v[2]);if(x&&+x[1]===rcalY){var fxr=r.v[0]==="事務所",ld=parseInt(r.v[3],10);if(isNaN(ld))ld=1;by[+x[2]].push({r:r,d:+x[3],fx:fxr,s:fxr?Math.max(1,+x[3]-ld):+x[3]})}});
+ var h='<div class="bar"><button id="rcy-" data-ry="-1">◀</button><b style="align-self:center;padding:0 6px">民國 '+(rcalY-1911)+' 年</b><button data-ry="1">▶</button></div><div class="mg">';
+ for(var i=1;i<=12;i++){by[i].sort(function(a,b){return(b.fx?1:0)-(a.fx?1:0)||a.d-b.d});h+="<div><h4>"+i+"月<small>"+by[i].length+" 項</small></h4>"+(by[i].map(function(o){var r=o.r,dn=!!String(r.v[5]||"").trim(),l=parseInt(r.v[3],10);if(isNaN(l))l=14;var c=dn?"dn":r.days<0?"od":r.days<=l?"wn":"";if(o.fx)return'<button class="it fx '+c+'" data-re="'+r.row+'" title="事務所固定事項"><b>📌</b> '+esc(String(r.v[1]).replace(/（\d+年\d+月）$/,""))+"　"+(o.s===o.d?o.d+"日":o.s+"～"+o.d+"日")+"</button>";return'<button class="it '+c+'" data-re="'+r.row+'"><b>'+o.d+"日</b> "+esc(r.v[0])+" "+esc(nm[r.v[0]]||"")+"　"+esc(r.v[1])+"</button>"}).join("")||'<span class="mut" style="font-size:13px">沒有項目</span>')+"</div>"}
+ $("rcalw").innerHTML=h+"</div>"}
+var SUS="國稅局停業（到期需展延）";
+function fd(d){return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+function rocS(s){var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);return m?(m[1]-1911)+"/"+(+m[2])+"/"+(+m[3]):s}
+function dv(x){x=x==null?"":String(x);var m=/^(\d{4})-(\d{1,2})-(\d{1,2})( \d{2}:\d{2}(:\d{2})?)?$/.exec(x);return m?(m[1]-1911)+"/"+(+m[2])+"/"+(+m[3])+(m[4]||""):x}
+function isDateH(h){return/日期|到期日|收件日|送件日|核准日|送審日/.test(h)}
+function susEnd(s){var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);return m?fd(new Date(+m[1]+1,m[2]-1,+m[3]-1)):""}
+function susVals(c,s,e,pre){var v=T["提醒"].heads.map(function(){return""});v[0]=c;v[1]=SUS;v[2]=e;v[3]="7";v[4]=(pre||"停業")+" "+rocS(s)+"～"+rocS(e);return v}
+$("rsp").onclick=function(){$("sdc").value="";$("sdd").value="";$("sdm").textContent="";$("sd").showModal()};
+function parseRoc(t){t=String(t).trim();var m=/^(\d{2,4})[\/.\-年](\d{1,2})[\/.\-月](\d{1,2})日?$/.exec(t)||/^(\d{3})(\d{2})(\d{2})$/.exec(t);if(!m)return"";var y=+m[1];if(y<1911)y+=1911;var d=new Date(y,m[2]-1,+m[3]);return d.getMonth()===m[2]-1&&d.getDate()===+m[3]?fd(d):""}
+$("sdd").oninput=$("sdd").onchange=function(){var s=parseRoc($("sdd").value),e=susEnd(s);$("sdm").textContent=e?"停業 "+rocS(s)+" ～ "+rocS(e)+"，到期前 7 天 Email 提醒":($("sdd").value?"日期格式不對，請輸入例如 115/10/31":"")};
+$("sdx").onclick=function(){$("sd").close()};
+$("sdok").onclick=function(){var c=$("sdc").value.trim(),s=parseRoc($("sdd").value),e=susEnd(s);if(!c||!e){$("sdm").textContent="請填客戶代號和停業起日";return}
+ if(!data.some(function(d){return d.v[0]===c})&&!confirm("客戶列表裡找不到代號「"+c+"」，仍要建立？"))return;
+ $("sd").close();var rc0=susRec(c),vv=rc0?rc0.v.slice():[];vv[15]=s;vv[16]=e;rc("saveSuspend",[c,"停業",vv],applySus)};
+var SUSH=["代號","稅籍編號","郵遞區號","鄉鎮市區","村里","街道","負責人","身分證","戶籍地","電話","分機","傳真","EMAIL","手機","分局"],SU=null;
+function susRec(c){var t=T["停業資料"];return t?t.rows.filter(function(r){return r.v[0]===c})[0]:null}
+function bureau(a){var m={"臺北市":"臺北","新北市":"北區","基隆市":"北區","桃園市":"北區","新竹市":"北區","新竹縣":"北區","宜蘭縣":"北區","花蓮縣":"北區","金門縣":"北區","連江縣":"北區","苗栗縣":"中區","臺中市":"中區","彰化縣":"中區","南投縣":"中區","雲林縣":"南區","嘉義縣":"南區","嘉義市":"南區","臺南市":"南區","高雄市":"高雄","屏東縣":"高雄","臺東縣":"高雄","澎湖縣":"高雄"}[String(a).replace(/^台/,"臺").slice(0,3)];return m?m+"國稅局":""}
+function bx(s,n){s=String(s||"").replace(/\s/g,"");var o="",l=Math.max(n||0,s.length);for(var i=0;i<l;i++)o+='<span class="bx">'+esc(s.charAt(i))+"</span>";return o}
+function rocP(s){var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);return m?[m[1]-1911,+m[2],+m[3]]:["","",""]}
+function rocC(s){var p=rocP(s);return p[0]+"年"+p[1]+"月"+p[2]+"日"}
+function susCalc(){var ty=$("sdt").value,m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(SU.end),ns,ne;
+ if(ty==="ext"){ns=fd(new Date(+m[1],m[2]-1,+m[3]+1));ne=susEnd(ns)}else{ne=SU.end;ns=fd(new Date(+m[1]-1,m[2]-1,+m[3]+1))}
+ return{ty:ty,s:ns,e:ne,date:parseRoc($("sda").value)}}
+function susForm(o,c,r){var v=r.v,ap=rocP(o.date),per="擬自 <b>"+rocC(o.s)+"起至"+rocC(o.e)+"止</b>",bl="擬自　　年　　月　　日起至　　年　　月　　日止",ext=o.ty==="ext";
+ var L1=(ext?bl:per)+"停業(最多不得超過一年)",L2=(ext?per:bl)+"展延停業(最多不得超過一年)";
+ return'<div class="sf pg"><table class="h"><colgroup><col style="width:12%"><col style="width:22%"><col style="width:20%"><col style="width:14%"><col style="width:32%"></colgroup>'
+ +'<tr><td rowspan="2" class="b1">營業人</td><td rowspan="2" class="b2">停　業<br>復　業<br>展延停業<br>復業隨即停業</td><td colspan="3" class="nt">(本欄由申請人填寫)</td></tr>'
+ +'<tr><td></td><td class="lb">統 一 編 號</td><td class="bxc"><div class="bxs">'+bx(c.tid,8)+"</div></td></tr>"
+ +'<tr><td colspan="3" class="dt">申請日期： '+ap[0]+" 年 "+ap[1]+" 月 "+ap[2]+' 日</td><td class="lb">稅 籍 編 號</td><td class="bxc"><div class="bxs">'+bx(v[1],9)+"</div></td></tr></table>"
+ +'<table class="m"><colgroup><col style="width:14%"><col style="width:6%"><col style="width:7%"><col style="width:15%"><col style="width:9%"><col style="width:49%"></colgroup>'
+ +'<tr><th>准　駁　函<br>領 件 方 式</th><td colspan="5">□郵寄營業登記地址 □自行領取<br>☑郵寄送達代收人（須檢附代收委託書）地址：'+esc(S["代收人地址"]||"")+"</td></tr>"
+ +'<tr><th>營業人名稱</th><td colspan="5"><b>'+esc(c.name)+"</b></td></tr>"
+ +'<tr><th rowspan="2">營　業　人<br>營業(稅籍)<br>登 記 地 址</th><td colspan="2" class="ct">郵遞區號</td><td class="ct">鄉鎮市區</td><td class="ct">村　里</td><td class="ct">路街巷弄號樓室</td></tr>'
+ +'<tr><td colspan="2" class="cv">'+esc(v[2])+'</td><td class="cv">'+esc(v[3])+'</td><td class="cv">'+esc(v[4])+"</td><td>"+esc(v[5])+"</td></tr>"
+ +'<tr><th>負責人姓名</th><td colspan="4">'+esc(v[6])+'</td><td>身分證統一編號 '+bx(v[7],10)+"</td></tr>"
+ +'<tr><th class="sm2">(郵遞區號)<br>戶籍所在地址</th><td colspan="5">'+esc(v[8])+"</td></tr>"
+ +'<tr><th>聯絡電話</th><td colspan="4">'+bx(v[9],8)+'　分機 '+bx(v[10],5)+'</td><td>傳真 '+bx(v[11],8)+"</td></tr>"
+ +'<tr><th class="sm2">(自由填載欄位)<br>電子郵件帳號</th><td colspan="4">'+esc(v[12])+'</td><td>行動電話號碼 '+bx(v[13],10)+"</td></tr>"
+ +'<tr><th rowspan="4">申　請　事　項</th><td class="vv">'+(ext?"":"V")+'</td><td class="mk">停業</td><td colspan="3">'+L1+"</td></tr>"
+ +'<tr><td class="vv">'+(ext?"V":"")+'</td><td class="sm">展延停業日期</td><td colspan="3">'+L2+"</td></tr>"
+ +'<tr><td class="vv"></td><td class="mk">復業</td><td colspan="3">擬自　　年　　月　　日起復業</td></tr>'
+ +'<tr><td class="vv"></td><td class="sm">復業隨即停業</td><td colspan="3" class="sm2">擬自　　年　　月　　日起復業，嗣於　　年　　月　　日起至　　年　　月　　日止停業<br>(停業期間最多不得超過一年)</td></tr>'
+ +'<tr><td colspan="5" class="jx"><div class="jt">本 欄 由 稽 徵 機 關 填 寫</div><table class="jn"><colgroup><col style="width:27%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"><col style="width:6.08%"></colgroup>'
+ +'<tr><th>申請事項</th><td colspan="4" class="cv">暫停營業</td><td colspan="4" class="cv">展延停業日期</td><td colspan="4" class="cv">復業</td></tr>'
+ +'<tr><th>代號打✓欄</th><td colspan="2" class="ct">12</td><td colspan="2"></td><td colspan="2" class="ct">39</td><td colspan="2"></td><td colspan="2" class="ct">13</td><td colspan="2"></td></tr>'
+ +'<tr><th>異動日期</th><td></td><td></td><td></td><td class="ct">年</td><td></td><td></td><td class="ct">月</td><td></td><td></td><td class="ct">日</td><td colspan="2"></td></tr></table></td><td class="bk">備　　考</td></tr>'
+ +'<tr><td colspan="5" class="sg">營　　業　　人　　蓋　　章</td><td class="sg">負責人蓋章或簽名</td></tr>'
+ +'<tr><td colspan="5" class="tall"></td><td class="tall"></td></tr>'
+ +'<tr><td colspan="6" class="gv">※　公　務　記　載　蓋　章　欄</td></tr><tr><td colspan="6" class="gvt"></td></tr></table></div>'}
+function susProxy(o,c,r){var v=r.v,t=c.name,ro=/有限公司$/.test(t)&&!/分公司|辦事處/.test(t)?"董事":"負責人",y1=rocP(o.s)[0],y2=rocP(o.e)[0],bu=bureau(v[3]),br=v[14]||String(v[3]).replace(/^.{3}/,"").replace(/[區鄉鎮市]$/,""),ap=rocP(o.date),nm=S["受託人姓名"]||"";
+ var R=function(a,b){return"<tr><td>"+a+"</td><td>"+esc(b)+"</td></tr>"},R2=function(a,b){return'<tr class="sb"><td>'+a+"</td><td>"+esc(b)+"</td></tr>"};
+ return'<div class="sf pxy pg"><h2>委　託　書</h2><p>立 委託書人 '+esc(v[6])+" (即 "+esc(t)+" "+ro+") 為辦理 "+y1+"-"+y2+" 年度暫停營業之申請，因故無法親自處理，茲全權委託受託人 "+esc(nm)+" 先生 代為辦理及代收、代發一切有關之往來文件，案附申請事項及申請書件均經委託人確認無訛，如有虛偽不實，願負法律責任，特立此委託書為憑。</p><p class=\"bd\">又所有來函為辦理登記之需敬請送達受託人。</p><p class=\"ci\">此致</p><p>財政部 <b>"+esc(bu)+"</b>　<b>"+esc(br)+"</b> 分局(稽徵所)</p>"
+ +'<table class="t3">'+R("委 託 人：",t)+R("統一編號：",c.tid)+R("住　　址：",v[8])+R("受託人（代辦人）：",nm+"　　　　（簽章）")+R2("住 址（受託人）：",S["受託人地址"]||"")+R2("身分證字號：",S["受託人身分證"]||"")+R2("連絡電話：",S["受託人電話"]||"")+'</table>'
+ +'<div class="lx">(聯絡方式)<br>'+esc(nm)+'記帳及報稅代理人事務所<br>通訊地址：'+esc(String(S["受託人地址"]||"").replace(/^\d{3,6}/,""))+"<br>電　話："+esc(S["受託人電話"]||"")+"<br>e-mail："+esc(S["受託人EMAIL"]||"")+'</div><p class="dd">中　華　民　國　'+ap[0]+"　年　"+ap[1]+"　月　"+ap[2]+"　日</p></div>"}
+function renderSu(){var o=susCalc();if(!o.date){$("sdm2").textContent="申請日期格式不對，請輸入例如 115/11/11";$("suc").innerHTML="";SU.o=null;return}
+ var r=susEff(susRec(SU.code)),d=data.filter(function(x){return x.v[0]===SU.code})[0],ti=-1;H.forEach(function(h,i){if(/統編|統一編號/.test(h))ti=i});
+ var c={tid:d&&ti>-1?d.v[ti]:"",name:d?fullName(d):SU.code};
+ $("sdm2").textContent=(o.ty==="ext"?"展延":"停業")+"期間："+rocS(o.s)+" ～ "+rocS(o.e)+(bureau(r.v[3])?"　送："+bureau(r.v[3]):"　（看不出國稅局，請檢查鄉鎮市區欄）");
+ SU.o=o;SU.html=susForm(o,c,r)+susProxy(o,c,r);$("suc").innerHTML=SU.html;var z=Math.min(1,$("suc").clientWidth/707);[].forEach.call($("suc").querySelectorAll(".sf"),function(e){e.style.zoom=z})}
+function openSus(row){LK=null;var r=T["提醒"].rows.filter(function(x){return x.row===row})[0];
+ var need=function(){if(!T["停業資料"])rc("listTab",["停業資料"],function(x){setSV(x);need()});else if(!LK)needLK(need);else if(!S)rc("getSettings",[],function(x){S=x;need()});else{
+  if(!susRec(r.v[0])){var cd=data.filter(function(x){return x.v[0]===r.v[0]})[0];alert("這間客戶還沒有停業資料（戶籍地、分局等），請在客戶資料把「營業狀態」選停業並填寫。");if(cd)openForm(cd.row);return}
+  SU={row:row,code:r.v[0],end:r.v[2],rem:r};$("sdt").value="ext";$("sda").value=rocS(fd(new Date()));$("sun").textContent=r.v[0]+" "+nmOf(r.v[0])+"　目前停業到 "+rocS(r.v[2]);$("su").showModal();renderSu()}};need()}
+$("sda").oninput=$("sdt").onchange=function(){if(SU)renderSu()};
+$("sux").onclick=function(){$("su").close()};
+$("sup").onclick=function(){if(!SU||!SU.o)return;$("pr").innerHTML=SU.html;window.print()};
+$("sup2").onclick=function(){var o=SU&&SU.o;if(!o)return;$("pr").innerHTML=SU.html;window.print();$("su").close();
+ if(o.ty==="ext"){var v=SU.rem.v.slice();v[2]=o.e;v[5]="";v[4]="展延停業 "+rocS(o.s)+"～"+rocS(o.e);var sr=susRec(SU.code),sv=sr?sr.v.slice():null;rc("saveTabRow",["提醒",SU.row,v],function(x){setT(x);if(sv){sv[16]=o.e;rc("saveTabRow",["停業資料",sr.row,sv],setT)}})}};
+var LK=null,SLK=[1,6,7,9,11,12],SLN={1:"稅籍編號",6:"負責人",7:"身分證",9:"電話",11:"傳真",12:"EMAIL"};
+function needLK(cb){rc("getSuspendLink",[],function(x){LK=x||{};cb()})}
+function telNorm(s){var t=String(s||"");if(/[-－)）\s]/.test(t)&&/[-－)）]/.test(t))t=t.replace(/^[^-－)）]*[-－)）]/,"");t=t.replace(/\D/g,"");if(/^0/.test(t)){if(t.length===10)t=t.slice(2);else if(t.length===9)t=t.slice(2)}return t}
+function custF(code,re){var d=data.filter(function(x){return x.v[0]===code})[0],i=-1;H.forEach(function(h,k){if(i<0&&re.test(h))i=k});return d&&i>-1?String(d.v[i]||"").trim():""}
+function susLinked(code){var L=(LK&&LK[code])||{};return{1:L.tax||"",6:L.own||"",7:L.id||"",9:telNorm(L.tel||custF(code,/^(連絡|聯絡)電話/)),11:telNorm(custF(code,/傳真/)),12:L.mail||custF(code,/^email|信箱/i)}}
+function addrSplit(a){a=String(a||"").trim();var m=a.match(/^(\d{3,6})?\s*(\S{2}[縣市])(\S{1,3}?[區鄉鎮市])(\S{1,4}?[里村])?(.*)$/);return m?{2:m[1]||"",3:m[2]+m[3],4:m[4]||"",5:m[5]||""}:null}
+function susEff(r){if(!r)return r;var c=r.v[0],v=r.v.slice(),L=susLinked(c);SLK.forEach(function(i){if(L[i])v[i]=L[i]});
+ if(!v[2]&&!v[3]&&!v[4]&&!v[5]){var s=addrSplit((LK&&LK[c]||{}).addr);if(s)[2,3,4,5].forEach(function(i){v[i]=s[i]})}return{row:r.row,v:v}}
+function susConf(){var o=[];((T["停業資料"]||{rows:[]}).rows).forEach(function(r){var L=susLinked(r.v[0]),hit=[];SLK.forEach(function(i){var a=String(r.v[i]||"").replace(/[\s-]/g,""),b=String(L[i]||"").replace(/[\s-]/g,"");if(a&&a!==b)hit.push({i:i,old:r.v[i],cur:L[i]||""})});if(hit.length)o.push({r:r,hit:hit})});return o}
+function susFix(auto){var f=$("form"),ci=f.querySelector('[data-i="0"]');if(!ci)return;var c=ci.value.trim(),L=susLinked(c);
+ SLK.forEach(function(i){var el=f.querySelector('[data-i="'+i+'"],[data-k="'+i+'"]'),lb;if(!el)return;lb=el.parentNode.querySelector("label");if(!lb.hasAttribute("data-t"))lb.setAttribute("data-t",lb.textContent);lb.innerHTML=esc(lb.getAttribute("data-t"))+' <span class="sub">（連動客戶資料，到客戶資料修改）</span>';
+  el.disabled=true;el.setAttribute("data-k",i);el.removeAttribute("data-i");el.value=L[i]||el.getAttribute("data-old")||""});
+ var q=function(i){return f.querySelector('[data-i="'+i+'"]')};
+ if(auto&&q(2)&&!q(2).value&&!q(3).value&&!q(4).value&&!q(5).value){var s=addrSplit((LK&&LK[c]||{}).addr);if(s)[2,3,4,5].forEach(function(i){q(i).value=s[i]})}}
+function susDlg(row){tabName="停業資料";var t=T["停業資料"],r=row?t.rows.filter(function(x){return x.row===row})[0]:null;needLK(function(){openF("tab",row,t.heads,r?r.v:[],0);
+ [1,6,7,9,11,12].forEach(function(i){var el=$("form").querySelector('[data-i="'+i+'"]');if(el)el.setAttribute("data-old",el.value)});
+ susFix(true);var ci=$("form").querySelector('[data-i="0"]');ci.onchange=ci.oninput=function(){susFix(true)}})}
+var SST="營業狀態",SX=[[15,"停業起","d"],[16,"停業迄","d"],[2,"郵遞區號"],[3,"鄉鎮市區"],[4,"村里"],[5,"街道"],[8,"戶籍地"],[10,"分機"],[13,"手機"],[14,"分局"]];
+function stI(){return H.indexOf(SST)}
+function isSus(v){var i=stI();return i>-1&&v[i]==="停業"}
+/* 歇業、已轉出＝不再處理：申報進度、收費、欠款、提醒、匯款辨識都不再出現這個客戶（資料保留，改回營業就恢復） */
+function isOff(d){var i=stI();return i>-1&&(d.v[i]==="歇業"||d.v[i]==="已轉出")}
+function offCodes(){var o={};data.forEach(function(d){if(isOff(d))o[d.v[0]]=1});return o}
+function applySus(x){setSV(x.sus);setT(x.rem);if(x.cust){H=x.cust.headers;data=x.cust.rows;cacheSave();render()}}
+function susInit(){var f=$("form"),i=stI();if(i<0)return;var el=f.querySelector('[data-i="'+i+'"]');if(!el)return;
+ var sel=document.createElement("select");sel.setAttribute("data-i",i);sel.innerHTML='<option value="營業">營業</option><option value="停業">停業</option><option value="歇業">歇業</option><option value="已轉出">已轉出</option>';sel.value=el.value==="停業"||el.value==="歇業"||el.value==="已轉出"?el.value:"營業";el.parentNode.replaceChild(sel,el);
+ var dv0=document.createElement("div");dv0.className="f";dv0.id="susx";dv0.hidden=true;f.appendChild(dv0);
+ var ci=f.querySelector('[data-i="0"]');
+ sel.onchange=function(){susShow()};ci.oninput=ci.onchange=function(){if(!dv0.hidden)susShow()};if(sel.value==="停業")susShow()}
+function susShow(){var f=$("form"),i=stI(),sel=f.querySelector('select[data-i="'+i+'"]'),box=$("susx");if(!sel||!box)return;
+ if(sel.value==="營業"||sel.value==="已轉出"){box.hidden=true;return}
+ if(sel.value==="歇業"&&!T["停業資料"]){rc("listTab",["停業資料"],function(x){setSV(x);susShow()});return}
+ if(sel.value==="歇業"){var rc1=susRec(f.querySelector('[data-i="0"]').value.trim());var cu=box.querySelector("[data-s=\"17\"]");var vv=cu?cu.value:dv(rc1&&rc1.v[17]||"");box.innerHTML='<div class="sub" style="margin:10px 0 4px"><b>歇業</b>（營業稅要不要申報，看有沒有領下一期發票，這裡不會自動反黑）</div><div><label>歇業日期（民國年/月/日）</label><input data-s="17" value="'+esc(vv)+'" placeholder="例如 115/10/31"></div>';box.hidden=false;return}
+ var go=function(){var code=f.querySelector('[data-i="0"]').value.trim(),rec=susRec(code),v=rec?rec.v:[],L=susLinked(code),keep=box.querySelectorAll("[data-s]"),cur={};
+  [].forEach.call(keep,function(e){cur[e.getAttribute("data-s")]=e.value});
+  var rm=(T["提醒"]?T["提醒"].rows:[]).filter(function(r){return r.v[0]===code&&r.v[1]===SUS})[0];
+  var val=function(i){return cur[i]!=null&&cur[i]!==""?cur[i]:(i===15||i===16?dv(v[i]||(i===16&&rm?rm.v[2]:"")):(v[i]||""))};
+  var sp=addrSplit((LK&&LK[code]||{}).addr),emp=!val(2)&&!val(3)&&!val(4)&&!val(5);
+  var h='<div class="sub" style="margin:10px 0 4px"><b>停業資料</b>（印停業／展延申請書用）</div><div class="g2">';
+  SX.forEach(function(x){var i=x[0],t=val(i);if(emp&&sp&&i>=2&&i<=5)t=sp[i];h+='<div><label>'+esc(x[1])+(x[2]?"（民國年/月/日）":"")+'</label><input data-s="'+i+'" value="'+esc(t)+'"'+(x[2]?' placeholder="例如 115/10/31"':'')+'></div>'});
+  h+='</div><div class="sub" style="margin:10px 0 4px">以下直接讀「詳細資料」，要改請到詳細資料改（印申請書用這裡的）</div><div class="g2">';
+  SLK.forEach(function(i){h+='<div><label>'+esc(SLN[i])+'</label><input disabled value="'+esc(L[i]||"")+'"></div>'});
+  h+="</div>";var cf=susConf1(code);if(cf)h+='<div class="sub" style="background:#fff7e0;padding:6px 8px;border-radius:8px;margin-top:6px">'+cf+'</div>';
+  box.innerHTML=h;box.hidden=false};
+ var need=function(){if(!T["停業資料"])rc("listTab",["停業資料"],function(x){setSV(x);need()});else if(!LK)needLK(need);else go()};need()}
+function susConf1(code){var r=susRec(code);if(!r)return"";var L=susLinked(code),o=[];SLK.forEach(function(i){var a=String(r.v[i]||"").replace(/[\s-]/g,""),b=String(L[i]||"").replace(/[\s-]/g,"");if(a&&a!==b)o.push(SLN[i]+"：詳細資料"+(L[i]?"是 "+esc(L[i]):"沒填")+"，舊的停業資料存 "+esc(r.v[i]))});return o.length?"舊的停業資料跟詳細資料不一樣（印申請書一律用詳細資料）：<br>"+o.join("<br>"):""}
+function susCollect(code){var rec=susRec(code),v=rec?rec.v.slice():[],bad="";$("susx").querySelectorAll("[data-s]").forEach(function(e){var i=+e.getAttribute("data-s"),t=e.value.trim();if(i===15||i===16||i===17){if(t){var p=parseRoc(t);if(p)t=p;else if(!bad)bad=t}}v[i]=t});return{v:v,bad:bad}}
+var susLd=0;
+function susView(code){if(!T["停業資料"]||!LK){if(!susLd){susLd=1;var fin=function(){susLd=0;showD()},st=function(){needLK(fin)};T["停業資料"]?st():rc("listTab",["停業資料"],function(x){setSV(x);st()})}return'<div class="emp">載入停業資料…</div>'}
+ var r0=susRec(code);if(!r0)return'<h3>停業資料</h3><div class="emp">還沒填，請按基本資料的「編輯」，把營業狀態填好並輸入停業資料</div>';var r=susEff(r0);
+ return'<h3>停業資料</h3>'+SX.map(function(x){return kv(x[1],x[2]?dv(r0.v[x[0]]||""):r.v[x[0]])}).join("")}
+function openSl(){if(!T["停業資料"]){rc("listTab",["停業資料"],function(x){setSV(x);openSl()});return}if(!LK){needLK(openSl);return}renderSl();if(!$("sl").open)$("sl").showModal()}
+function renderSl(){var t=T["停業資料"];if(!t)return;$("slt").innerHTML="<thead><tr><th>客戶</th><th>負責人</th><th>稅籍編號</th><th>鄉鎮市區</th><th>分局</th><th></th></tr></thead><tbody>"+t.rows.map(function(r0){var r=susEff(r0);return"<tr><td>"+esc(r.v[0])+" "+esc(nmOf(r.v[0]))+"</td><td>"+esc(r.v[6])+"</td><td>"+esc(r.v[1])+"</td><td>"+esc(r.v[3])+"</td><td>"+esc(r.v[14])+'</td><td class="a"><button data-le="'+r.row+'">編輯</button> <button class="d" data-lx="'+r.row+'">刪除</button></td></tr>'}).join("")+"</tbody>";
+ var cf=susConf();$("slc").innerHTML=cf.length?'<b>有 '+cf.length+' 間客戶，停業資料裡舊存的內容跟客戶資料不一樣</b>（印申請書一律用客戶資料；請確認哪邊對）<table>'+cf.map(function(o){return'<tr><td>'+esc(o.r.v[0])+" "+esc(nmOf(o.r.v[0]))+'</td><td>'+o.hit.map(function(x){return esc(SLN[x.i])+"：客戶資料 <b>"+esc(x.cur||"（沒填）")+"</b>／停業舊資料 <b>"+esc(x.old)+"</b>"}).join("<br>")+'</td><td>'+(o.hit.some(function(x){return x.cur})?'<button data-cc="'+o.r.row+'">採用客戶資料，清掉舊值</button>':"<span class=\"sub\">請先到客戶資料補上</span>")+'</td></tr>'}).join("")+"</table>":""}
+$("slt").onclick=function(e){var b=e.target,t=T["停業資料"];if(b.hasAttribute("data-le"))susDlg(+b.getAttribute("data-le"));else if(b.hasAttribute("data-lx")&&confirm("確定刪除這筆停業資料？"))rc("deleteTabRow",["停業資料",+b.getAttribute("data-lx")],setT)};
+$("slc").onclick=function(e){var b=e.target;if(!b.hasAttribute("data-cc"))return;var row=+b.getAttribute("data-cc"),r=T["停業資料"].rows.filter(function(x){return x.row===row})[0],L=susLinked(r.v[0]),v=r.v.slice();SLK.forEach(function(i){if(L[i])v[i]=""});rc("saveTabRow",["停業資料",row,v],setT)};
+$("sla").onclick=function(){susDlg(0)};
+$("slx").onclick=function(){$("sl").close()};
+$("rdone").onchange=function(){if(T["提醒"])renderRem()};
+$("rchips").onclick=function(e){var b=e.target.closest&&e.target.closest("[data-rch]");if(b){rch=b.getAttribute("data-rch");rcalOn=false;$("rcal").textContent="📅 月曆檢視";$("rtw").hidden=false;$("rcalw").hidden=true;renderRem()}};
+$("rcal").onclick=function(){rcalOn=!rcalOn;$("rcal").textContent=rcalOn?"📋 回到列表":"📅 月曆檢視";if(!rcalOn){$("rtw").hidden=false;$("rcalw").hidden=true}renderRem()};
+$("rcalw").onclick=function(e){var y=e.target.closest&&e.target.closest("[data-ry]");if(y){rcalY+=+y.getAttribute("data-ry");renderRem();return}var b=e.target.closest&&e.target.closest("[data-re]");if(b)$("rt").onclick({target:b});};
+$("rt").onclick=function(e){var b=e.target,t=T["提醒"];
+ if(b.hasAttribute("data-rdn")){var dr=+b.getAttribute("data-rdn"),d0=t.rows.filter(function(x){return x.row===dr})[0],dv=d0.v.slice();while(dv.length<6)dv.push("");dv[5]=b.hasAttribute("data-u")?"":"V";rc("saveTabRow",["提醒",dr,dv],setT)}
+ else if(b.hasAttribute("data-rext"))openSus(+b.getAttribute("data-rext"))
+ else if(b.hasAttribute("data-rroll")){var rr=+b.getAttribute("data-rroll"),r0=t.rows.filter(function(x){return x.row===rr})[0],mm=r0&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(r0.v[2]);
+  if(mm){var nd=(+mm[1]+1)+"-"+mm[2]+"-"+mm[3],vv=r0.v.slice();vv[2]=nd;vv[5]="";if(confirm("這一年度已辦完？提醒會順延到 "+rocS(nd)))rc("saveTabRow",["提醒",rr,vv],setT)}}
+ else if(b.hasAttribute("data-re")){var row=+b.getAttribute("data-re"),r=t.rows.filter(function(x){return x.row===row})[0];tabName="提醒";openF("tab",row,t.heads.slice(0,5),r.v.slice(0,5),0)}
+ else if(b.hasAttribute("data-rx")&&confirm("確定刪除這筆提醒？"))rc("deleteTabRow",["提醒",+b.getAttribute("data-rx")],setT)};
+$("ra").onclick=function(){tabName="提醒";openF("tab",0,T["提醒"].heads.slice(0,5),[],0)};
+$("rEn").onclick=function(){rc("enableDailyReminder",[],function(){$("rs").textContent="✔ 每日 Email 提醒已啟用（每天早上 8 點左右寄出）";alert("已啟用。提醒信會寄到你目前登入的 Google 帳號信箱。")})};
+$("rTs").onclick=function(){rc("sendTestReminder",[],function(n){alert(n?"已寄出，共 "+n+" 項提醒，請查收信箱":"目前沒有即將到期或逾期的項目，所以沒有寄信")})};
+</script>
